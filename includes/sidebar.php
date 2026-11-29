@@ -187,6 +187,7 @@ $isSettingsExpanded = $isSettingsPath ? 'true' : 'false';
 
   var STORAGE_COLLAPSED_KEY = 'zhassahna_sidebar_collapsed';
   var STORAGE_WIDTH_KEY = 'zhassahna_sidebar_width';
+  var STORAGE_SCROLL_KEY = 'zhassahna_sidebar_scroll_top';
   var DEFAULT_WIDTH = 220;
   var MIN_WIDTH = 170;
   var MAX_WIDTH = 360;
@@ -230,6 +231,23 @@ $isSettingsExpanded = $isSettingsPath ? 'true' : 'false';
     } catch (e) {
       // Ignore storage errors in restricted contexts.
     }
+  }
+
+  function readSavedScrollTop() {
+    try {
+      var raw = window.localStorage ? window.localStorage.getItem(STORAGE_SCROLL_KEY) : null;
+      var parsed = raw ? parseInt(raw, 10) : NaN;
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  function saveSidebarScrollTop() {
+    if (!menuEl) {
+      return;
+    }
+    writeStorage(STORAGE_SCROLL_KEY, String(Math.max(0, Math.round(menuEl.scrollTop))));
   }
 
   var savedWidth = readSavedWidth();
@@ -310,6 +328,48 @@ $isSettingsExpanded = $isSettingsPath ? 'true' : 'false';
     }
   }
 
+  function ensureActiveItemVisible() {
+    if (!menuEl) {
+      return false;
+    }
+    var activeLink = menuEl.querySelector('.sidebar-button.is-active');
+    if (!activeLink) {
+      return false;
+    }
+    var menuRect = menuEl.getBoundingClientRect();
+    var itemRect = activeLink.getBoundingClientRect();
+    if (menuRect.height <= 0 || itemRect.height <= 0) {
+      return false;
+    }
+    var padding = 10;
+    if (itemRect.top >= menuRect.top + padding && itemRect.bottom <= menuRect.bottom - padding) {
+      return false;
+    }
+    if (itemRect.top < menuRect.top + padding) {
+      menuEl.scrollTop = Math.max(0, menuEl.scrollTop - (menuRect.top + padding - itemRect.top));
+      return true;
+    }
+    if (itemRect.bottom > menuRect.bottom - padding) {
+      menuEl.scrollTop = Math.max(0, menuEl.scrollTop + (itemRect.bottom - (menuRect.bottom - padding)));
+      return true;
+    }
+    return false;
+  }
+
+  function restoreSidebarScroll() {
+    if (!menuEl) {
+      return;
+    }
+    var savedScroll = readSavedScrollTop();
+    if (savedScroll > 0) {
+      menuEl.scrollTop = savedScroll;
+    }
+    if (ensureActiveItemVisible()) {
+      saveSidebarScrollTop();
+    }
+    updateScrollButtons();
+  }
+
   if (menuEl && scrollUpBtn && scrollDownBtn) {
     scrollUpBtn.addEventListener('click', function() {
       scrollMenuBy(-1);
@@ -317,7 +377,17 @@ $isSettingsExpanded = $isSettingsPath ? 'true' : 'false';
     scrollDownBtn.addEventListener('click', function() {
       scrollMenuBy(1);
     });
-    menuEl.addEventListener('scroll', updateScrollButtons, { passive: true });
+    menuEl.addEventListener('scroll', function() {
+      updateScrollButtons();
+      saveSidebarScrollTop();
+    }, { passive: true });
+    menuEl.addEventListener('click', function(event) {
+      if (event.target && event.target.closest && event.target.closest('.sidebar-button')) {
+        saveSidebarScrollTop();
+      }
+    });
+    window.addEventListener('pagehide', saveSidebarScrollTop);
+    window.addEventListener('beforeunload', saveSidebarScrollTop);
     window.addEventListener('resize', updateScrollButtons);
 
     if (typeof ResizeObserver === 'function') {
@@ -422,6 +492,10 @@ $isSettingsExpanded = $isSettingsPath ? 'true' : 'false';
       setCollapsedState(true, false);
     } else {
       setCollapsedState(readSavedCollapsed(), false);
+    }
+    restoreSidebarScroll();
+    if (typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(restoreSidebarScroll);
     }
 
     var onMediaChange = function(event) {
