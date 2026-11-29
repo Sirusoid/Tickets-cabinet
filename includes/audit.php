@@ -74,6 +74,7 @@ if (!function_exists('audit_log_event')) {
                 'payment.sale_completed' => 'Онлайн-покупка',
                 'payment.refund_completed' => 'Возврат через BCC',
                 'payment.refund_rejected' => 'Отклонённый возврат BCC',
+                'admin.bcc_bulk_refund' => 'Массовый возврат через BCC',
                 'report.export_xlsx' => 'Экспорт отчёта продаж',
                 'report.ticket_export_xlsx' => 'Экспорт списка билетов',
             ];

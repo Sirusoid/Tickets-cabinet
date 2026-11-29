@@ -217,12 +217,63 @@ if (!function_exists('bcc_refund_response_success')) {
     }
 }
 
+if (!function_exists('bcc_order_refund_exists')) {
+    /**
+     * Проверяет, создан ли или завершён ли уже возврат по заказу BCC
+     * (включая случаи, когда билеты были удалены вместе с сеансом).
+     */
+    function bcc_order_refund_exists(PDO $pdo, array $session, array $tickets = []): bool
+    {
+        $ticketIds = array_values(array_filter(array_map('intval', array_column($tickets, 'id')), static function ($id) {
+            return $id > 0;
+        }));
+        if (!empty($ticketIds)) {
+            $placeholders = implode(',', array_fill(0, count($ticketIds), '?'));
+            $existingRefund = $pdo->prepare(
+                "SELECT refund_status FROM refunds WHERE ticket_id IN ($placeholders) AND refund_status IN ('requested', 'refunded') LIMIT 1"
+            );
+            $existingRefund->execute($ticketIds);
+            if ($existingRefund->fetchColumn()) {
+                return true;
+            }
+        }
+
+        $order = trim((string)($session['order_number'] ?? ''));
+        $sessionId = (int)($session['session_id'] ?? 0);
+        if ($order !== '') {
+            $txCheck = $pdo->prepare(
+                "SELECT id
+                 FROM cash_transactions
+                 WHERE type = 'refund'
+                   AND (:session_id = 0 OR session_id = :session_id_match)
+                   AND (payload LIKE :order_upper OR payload LIKE :order_lower)
+                 LIMIT 1"
+            );
+            $txCheck->execute([
+                ':session_id' => $sessionId,
+                ':session_id_match' => $sessionId,
+                ':order_upper' => '%"ORDER":"' . $order . '"%',
+                ':order_lower' => '%"order":"' . $order . '"%',
+            ]);
+            if ($txCheck->fetchColumn()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}
+
 if (!function_exists('bcc_process_refund_request')) {
     function bcc_process_refund_request(PDO $pdo, array $session, array $tickets, array $originalResponse, string $source = 'bcc_refund'): array
     {
         $order = trim((string)($session['order_number'] ?? ''));
-        if ($order === '' || empty($tickets)) {
+        $allowOrphanOrder = ($source === 'admin_bcc_order_refund');
+        if ($order === '' || (empty($tickets) && !$allowOrphanOrder)) {
             throw new RuntimeException('Данные заказа для возврата отсутствуют.');
+        }
+        if ((int)($session['amount_cents'] ?? 0) <= 0) {
+            throw new RuntimeException('Сумма заказа для возврата некорректна.');
         }
         if (trim((string)($originalResponse['RRN'] ?? '')) === '' || trim((string)($originalResponse['INT_REF'] ?? '')) === '') {
             throw new RuntimeException('В заказе отсутствуют данные банковской транзакции.');
@@ -237,28 +288,29 @@ if (!function_exists('bcc_process_refund_request')) {
                 throw new RuntimeException('Оплата заказа не подтверждена.');
             }
 
-            $ticketIds = array_map('intval', array_column($tickets, 'id'));
-            $placeholders = implode(',', array_fill(0, count($ticketIds), '?'));
-            $existingRefund = $pdo->prepare("SELECT refund_status FROM refunds WHERE ticket_id IN ($placeholders) AND refund_status IN ('requested', 'refunded') LIMIT 1");
-            $existingRefund->execute($ticketIds);
-            if ($existingRefund->fetchColumn()) {
-                throw new RuntimeException('Запрос на возврат по этому заказу уже создан.');
+            if (bcc_order_refund_exists($pdo, $session, $tickets)) {
+                throw new RuntimeException('Запрос на возврат по этому заказу уже создан или выполнен.');
             }
 
-            $insertRefund = $pdo->prepare("INSERT INTO refunds
-                (ticket_id, ticket_uid, schedule_id, refund_amount, refund_status, refund_method, refund_provider, reason, processed_by, created_at)
-                VALUES (:ticket_id, :ticket_uid, :schedule_id, :refund_amount, 'requested', 'bank', 'bcc', :reason, :processed_by, NOW())");
-            foreach ($tickets as $ticket) {
-                $insertRefund->execute([
-                    ':ticket_id' => (int)$ticket['id'],
-                    ':ticket_uid' => $ticket['ticket_uid'],
-                    ':schedule_id' => (int)$session['session_id'],
-                    ':refund_amount' => number_format((float)$ticket['final_price'], 2, '.', ''),
-                    ':reason' => strpos($source, 'schedule_cancellation') === 0
-                        ? 'Возврат онлайн-заказа в связи с отменой сеанса театром'
-                        : 'Возврат кассиром через BCC',
-                    ':processed_by' => !empty($_SESSION['user']['id']) ? (int)$_SESSION['user']['id'] : null,
-                ]);
+            if (!empty($tickets)) {
+                $insertRefund = $pdo->prepare("INSERT INTO refunds
+                    (ticket_id, ticket_uid, schedule_id, refund_amount, refund_status, refund_method, refund_provider, reason, processed_by, created_at)
+                    VALUES (:ticket_id, :ticket_uid, :schedule_id, :refund_amount, 'requested', 'bank', 'bcc', :reason, :processed_by, NOW())");
+                $reason = strpos($source, 'schedule_cancellation') === 0
+                    ? 'Возврат онлайн-заказа в связи с отменой сеанса театром'
+                    : ($source === 'admin_bcc_order_refund'
+                        ? 'Возврат онлайн-заказа администратором через BCC'
+                        : 'Возврат кассиром через BCC');
+                foreach ($tickets as $ticket) {
+                    $insertRefund->execute([
+                        ':ticket_id' => (int)$ticket['id'],
+                        ':ticket_uid' => $ticket['ticket_uid'],
+                        ':schedule_id' => (int)$session['session_id'],
+                        ':refund_amount' => number_format((float)$ticket['final_price'], 2, '.', ''),
+                        ':reason' => $reason,
+                        ':processed_by' => !empty($_SESSION['user']['id']) ? (int)$_SESSION['user']['id'] : null,
+                    ]);
+                }
             }
             $pdo->commit();
         } catch (Throwable $e) {
@@ -326,7 +378,7 @@ if (!function_exists('bcc_process_refund_request')) {
 if (!function_exists('bcc_mark_refund_result')) {
     function bcc_mark_refund_result(PDO $pdo, string $order, array $data, bool $success, string $source = 'bcc_refund'): array
     {
-        $stmt = $pdo->prepare("SELECT id, session_id, customer_id, amount_cents, status FROM payment_sessions WHERE order_number = :order LIMIT 1");
+        $stmt = $pdo->prepare("SELECT id, session_id, customer_id, order_number, ticket_uids, amount_cents, status FROM payment_sessions WHERE order_number = :order LIMIT 1");
         $stmt->execute([':order' => $order]);
         $session = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$session) {
@@ -336,12 +388,22 @@ if (!function_exists('bcc_mark_refund_result')) {
         $ticketStmt = $pdo->prepare("SELECT id, ticket_uid, final_price, refund_status FROM tickets WHERE payment_session_id = :payment_session_id ORDER BY id ASC");
         $ticketStmt->execute([':payment_session_id' => (int)$session['id']]);
         $tickets = $ticketStmt->fetchAll(PDO::FETCH_ASSOC);
-        if (empty($tickets)) {
+        $allowOrphanOrder = in_array($source, ['admin_bcc_order_refund', 'bcc_refund_notify'], true)
+            || strpos($source, 'admin_bcc_order_refund') === 0;
+        if (empty($tickets) && !$allowOrphanOrder) {
             throw new RuntimeException('Билеты заказа не найдены.');
         }
 
         $transactionRef = trim((string)($data['RRN'] ?? $data['INT_REF'] ?? $data['ORDER'] ?? ''));
-        $responseJson = json_encode($data, JSON_UNESCAPED_UNICODE);
+        $payloadData = $data;
+        if (!isset($payloadData['ORDER']) && !isset($payloadData['order'])) {
+            $payloadData['order'] = $order;
+        }
+        if (empty($tickets)) {
+            $payloadData['orphan_order_refund'] = true;
+            $payloadData['source'] = $source;
+        }
+        $responseJson = json_encode($payloadData, JSON_UNESCAPED_UNICODE);
         $pdo->beginTransaction();
         try {
             if (!$success) {
@@ -358,13 +420,15 @@ if (!function_exists('bcc_mark_refund_result')) {
                         'error'
                     );
                 }
-                $updateRejected = $pdo->prepare("UPDATE refunds SET refund_status = 'rejected', refund_provider = 'bcc', refund_transaction_id = :transaction_id, reason = :reason WHERE ticket_id = :ticket_id AND refund_status = 'requested'");
-                foreach ($tickets as $ticket) {
-                    $updateRejected->execute([
-                        ':transaction_id' => $transactionRef !== '' ? $transactionRef : null,
-                        ':reason' => $reason,
-                        ':ticket_id' => (int)$ticket['id'],
-                    ]);
+                if (!empty($tickets)) {
+                    $updateRejected = $pdo->prepare("UPDATE refunds SET refund_status = 'rejected', refund_provider = 'bcc', refund_transaction_id = :transaction_id, reason = :reason WHERE ticket_id = :ticket_id AND refund_status = 'requested'");
+                    foreach ($tickets as $ticket) {
+                        $updateRejected->execute([
+                            ':transaction_id' => $transactionRef !== '' ? $transactionRef : null,
+                            ':reason' => $reason,
+                            ':ticket_id' => (int)$ticket['id'],
+                        ]);
+                    }
                 }
                 $pdo->commit();
                 if (function_exists('audit_log_event')) {
@@ -377,6 +441,46 @@ if (!function_exists('bcc_mark_refund_result')) {
                     ]);
                 }
                 return ['status' => 'rejected', 'ticket_uids' => []];
+            }
+
+            if (empty($tickets)) {
+                $sessionTicketUids = json_decode((string)($session['ticket_uids'] ?? '[]'), true);
+                if (!is_array($sessionTicketUids)) {
+                    $sessionTicketUids = [];
+                }
+                if (bcc_order_refund_exists($pdo, $session, [])) {
+                    $pdo->commit();
+                    return ['status' => 'refunded', 'ticket_uids' => $sessionTicketUids];
+                }
+
+                $txUserId = !empty($_SESSION['user']['id']) ? (int)$_SESSION['user']['id'] : 0;
+                $txStmt = $pdo->prepare("INSERT INTO cash_transactions (type, session_id, user_id, customer_id, amount_cents, currency, payment_method, payload, ticket_uids, created_at)
+                    VALUES ('refund', :session_id, :user_id, :customer_id, :amount_cents, 'KZT', 'card', :payload, :ticket_uids, NOW())");
+                $txStmt->execute([
+                    ':session_id' => (int)$session['session_id'],
+                    ':user_id' => $txUserId,
+                    ':customer_id' => $session['customer_id'] ?: null,
+                    ':amount_cents' => (int)$session['amount_cents'],
+                    ':payload' => $responseJson,
+                    ':ticket_uids' => json_encode($sessionTicketUids, JSON_UNESCAPED_UNICODE),
+                ]);
+                $pdo->commit();
+
+                foreach ($sessionTicketUids as $uid) {
+                    if (function_exists('ticket_pdf_delete_by_uid')) {
+                        ticket_pdf_delete_by_uid((string)$uid);
+                    }
+                }
+                if (function_exists('audit_log_event')) {
+                    audit_log_event($pdo, 'payment.refund_completed', 'payment_session', (int)$session['id'], $order, [], [
+                        'order' => $order,
+                        'amount_cents' => (int)$session['amount_cents'],
+                        'transaction_ref' => $transactionRef !== '' ? $transactionRef : null,
+                        'ticket_uids' => $sessionTicketUids,
+                        'orphan_order_refund' => true,
+                    ]);
+                }
+                return ['status' => 'refunded', 'ticket_uids' => $sessionTicketUids];
             }
 
             $allRefunded = true;

@@ -153,6 +153,63 @@ function schedule_audit_event_title(PDO $pdo, ?int $eventId = null, ?int $schedu
     return null;
 }
 
+function schedule_blocking_paid_sales(PDO $pdo, array $scheduleIds): array
+{
+    $ids = array_values(array_filter(array_unique(array_map('intval', $scheduleIds)), static function ($id) {
+        return $id > 0;
+    }));
+    if (empty($ids)) {
+        return [];
+    }
+
+    $ph = implode(',', array_fill(0, count($ids), '?'));
+    $blocked = [];
+
+    $ticketStmt = $pdo->prepare(
+        "SELECT schedule_id, COUNT(*) AS cnt
+         FROM tickets
+         WHERE schedule_id IN ($ph)
+           AND payment_status = 'paid'
+           AND status <> 'cancelled'
+           AND COALESCE(refund_status, 'none') <> 'refunded'
+         GROUP BY schedule_id"
+    );
+    $ticketStmt->execute($ids);
+    while ($row = $ticketStmt->fetch(PDO::FETCH_ASSOC)) {
+        $blocked[(int)$row['schedule_id']] = (int)$row['cnt'];
+    }
+
+    $sessionStmt = $pdo->prepare(
+        "SELECT ps.session_id AS schedule_id, COUNT(*) AS cnt
+         FROM payment_sessions ps
+         WHERE ps.session_id IN ($ph)
+           AND ps.status = 'paid'
+           AND NOT EXISTS (
+               SELECT 1
+               FROM tickets t
+               WHERE t.payment_session_id = ps.id
+           )
+           AND NOT EXISTS (
+               SELECT 1
+               FROM cash_transactions ct
+               WHERE ct.type = 'refund'
+                 AND ct.session_id = ps.session_id
+                 AND (ct.payload LIKE CONCAT('%\"ORDER\":\"', ps.order_number, '\"%')
+                      OR ct.payload LIKE CONCAT('%\"order\":\"', ps.order_number, '\"%'))
+           )
+         GROUP BY ps.session_id"
+    );
+    $sessionStmt->execute($ids);
+    while ($row = $sessionStmt->fetch(PDO::FETCH_ASSOC)) {
+        $sid = (int)$row['schedule_id'];
+        if (!isset($blocked[$sid])) {
+            $blocked[$sid] = (int)$row['cnt'];
+        }
+    }
+
+    return $blocked;
+}
+
 global $pdo;
 
 /*
@@ -438,6 +495,10 @@ if ($action === 'delete') {
         if (!isset($pdo) || !$pdo) {
             if (function_exists('db_connect')) $pdo = db_connect();
         }
+        $blocked = schedule_blocking_paid_sales($pdo, [$id]);
+        if (!empty($blocked)) {
+            json_resp(false, 'Нельзя удалить сеанс #' . $id . ': по нему есть оплаченные билеты или онлайн-заказы. Отмените сеанс через «Уведомить клиентов» или сначала оформите возврат.');
+        }
         $eventTitle = schedule_audit_event_title($pdo, null, $id);
         $stmt = $pdo->prepare('DELETE FROM schedules WHERE id = ?');
         $stmt->execute([$id]);
@@ -470,6 +531,12 @@ if ($action === 'delete_many') {
             if (function_exists('db_connect')) $pdo = db_connect();
         }
         if (!isset($pdo) || !$pdo) throw new RuntimeException('Database connection not available');
+
+        $blocked = schedule_blocking_paid_sales($pdo, $ids);
+        if (!empty($blocked)) {
+            $blockedIds = implode(', #', array_keys($blocked));
+            json_resp(false, 'Нельзя удалить сеансы с оплаченными билетами или онлайн-заказами (#' . $blockedIds . '). Сначала отмените их через «Уведомить клиентов» или оформите возврат.');
+        }
 
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
         $titlesById = [];

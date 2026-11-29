@@ -277,6 +277,9 @@ $queryParams = [
             </div>
             <div class="refunds-filters__actions">
                 <a class="btn btn-ghost" href="/refunds/list.php">Сбросить</a>
+                <?php if (is_admin()): ?>
+                    <a class="btn btn-secondary" href="/admin/bcc_refunds.php">Возврат по заказам BCC</a>
+                <?php endif; ?>
             </div>
         </form>
     </div>
