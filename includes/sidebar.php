@@ -80,10 +80,10 @@ $isSettingsExpanded = $isSettingsPath ? 'true' : 'false';
           <span class="sidebar-button__label"><?= h($item['label']) ?></span>
         </a>
       <?php endforeach; ?>
-
+    </nav>
 
     <!-- Нижняя группа: Настройки и Выход -->
-    <div class="sidebar-bottom" style="margin-top:16px; padding-top:12px; border-top:1px solid #eef2f6;">
+    <div class="sidebar-bottom">
       <?php if ($hasSettingsLinks): ?>
       <button
         type="button"
