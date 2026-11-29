@@ -50,6 +50,54 @@ html { box-sizing: border-box; }
   -moz-osx-font-smoothing:grayscale;
 }
 
+html,
+.admin-ui,
+.admin-ui * {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.55) transparent;
+}
+
+html::-webkit-scrollbar,
+.admin-ui::-webkit-scrollbar,
+.admin-ui *::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+html::-webkit-scrollbar-track,
+.admin-ui::-webkit-scrollbar-track,
+.admin-ui *::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+html::-webkit-scrollbar-thumb,
+.admin-ui::-webkit-scrollbar-thumb,
+.admin-ui *::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.45);
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background-clip: padding-box;
+  transition: background-color .16s ease;
+}
+
+html::-webkit-scrollbar-thumb:hover,
+.admin-ui::-webkit-scrollbar-thumb:hover,
+.admin-ui *::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(100, 116, 139, 0.7);
+}
+
+html::-webkit-scrollbar-thumb:active,
+.admin-ui::-webkit-scrollbar-thumb:active,
+.admin-ui *::-webkit-scrollbar-thumb:active {
+  background-color: rgba(37, 99, 235, 0.65);
+}
+
+html::-webkit-scrollbar-corner,
+.admin-ui::-webkit-scrollbar-corner,
+.admin-ui *::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
 /* Unified controls for all cabinet pages. Layout classes may still set width. */
 .admin-ui input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]),
 .admin-ui select,
@@ -914,25 +962,49 @@ button.btn-secondary[disabled] {
   overflow-y: auto;
   overflow-x: hidden;
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+}
+
+.sidebar-inner::-webkit-scrollbar {
+  width: 5px;
+}
+
+.sidebar-inner::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 6px 0;
+}
+
+.sidebar-inner::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.3);
+  border-radius: 999px;
+}
+
+.sidebar-inner:hover::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.55);
+}
+
+.sidebar-inner::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(47, 134, 235, 0.65);
 }
 
 /* Center edge handle: click to collapse/expand, drag to resize */
 .sidebar-resize-handle {
   position: absolute;
   top: 50%;
-  right: -13px;
+  right: -8px;
   transform: translateY(-50%);
-  width: 26px;
-  height: 48px;
+  width: 16px;
+  height: 44px;
   padding: 0;
   border-radius: 999px;
   background: #ffffff;
   border: 1px solid #d8e0ea;
-  box-shadow: 0 2px 8px rgba(15, 23, 36, 0.10);
+  box-shadow: 0 2px 6px rgba(15, 23, 36, 0.08);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #475569;
+  color: #64748b;
   cursor: ew-resize;
   z-index: 1002;
   touch-action: none;
@@ -941,16 +1013,16 @@ button.btn-secondary[disabled] {
 
 .sidebar-resize-handle:hover,
 .sidebar-resize-handle:focus-visible {
-  background: #f8fbff;
+  background: #f1f6fe;
   color: #2f86eb;
   border-color: #93c5fd;
-  box-shadow: 0 4px 12px rgba(47, 134, 235, 0.16);
+  box-shadow: 0 3px 10px rgba(47, 134, 235, 0.16);
   outline: none;
 }
 
 .sidebar-resize-handle__icon {
-  width: 14px;
-  height: 14px;
+  width: 11px;
+  height: 11px;
   transition: transform .2s ease;
 }
 
