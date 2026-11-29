@@ -42,6 +42,12 @@
 .refunds-reason { max-width: 240px; color: #475569; }
 .refunds-empty { padding: 32px 12px !important; color: #64748b; text-align: center; }
 .refunds-pagination { justify-content: flex-end; margin-top: 0; color: #64748b; }
+.refunds-pagination button:disabled { opacity: .45; pointer-events: none; }
+#bccOrdersTbody.is-loading { opacity: .55; transition: opacity .12s ease; }
+.bcc-filters__form { grid-template-columns: minmax(220px, 1.3fr) repeat(4, minmax(140px, 1fr)) auto; }
+@media (max-width: 1200px) {
+    .bcc-filters__form { grid-template-columns: repeat(3, minmax(150px, 1fr)); }
+}
 @media (max-width: 950px) {
     .refunds-filters__form { grid-template-columns: repeat(2, minmax(140px, 1fr)); }
     .refunds-filters__actions { grid-column: 1 / -1; }
