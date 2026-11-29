@@ -76,9 +76,26 @@
     const nameInput = document.getElementById('bccCustomerName');
     const phoneInput = document.getElementById('bccCustomerPhone');
     const emailInput = document.getElementById('bccCustomerEmail');
+    const emailError = document.getElementById('bccEmailError');
+    let emailTouched = false;
 
     function phoneDigits(value) {
         return String(value || '').replace(/\D+/g, '');
+    }
+
+    function isCustomerEmailValid() {
+        if (!emailInput) return false;
+        const email = emailInput.value.trim();
+        const parts = email.split('@');
+        return email.length <= 254 && parts.length === 2 && parts[0].length <= 64
+            && /^[a-z0-9!#$%&'*+\/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+\/=?^_`{|}~-]+)*@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(email);
+    }
+
+    function updateEmailFeedback() {
+        if (!emailInput) return;
+        const invalid = emailTouched && !isCustomerEmailValid();
+        emailInput.setAttribute('aria-invalid', invalid ? 'true' : 'false');
+        if (emailError) emailError.hidden = !invalid;
     }
 
     function updatePayBtnState() {
@@ -87,25 +104,32 @@
         const overLimit = count > maxTicketsPerUser;
         const nameFilled = nameInput && nameInput.value.trim().length > 0;
         const phoneFilled = phoneInput && phoneDigits(phoneInput.value).length > 0;
-        const emailFilled = emailInput && emailInput.value.trim().length > 0;
-        if (payBtn) payBtn.disabled = !consent || !nameFilled || !phoneFilled || !emailFilled || count === 0 || overLimit;
+        if (payBtn) payBtn.disabled = !consent || !nameFilled || !phoneFilled || !isCustomerEmailValid() || count === 0 || overLimit;
     }
 
     function isPaymentFormValid() {
         const consent = consentData && consentPayment && consentData.checked && consentPayment.checked;
         const nameFilled = nameInput && nameInput.value.trim().length > 0;
         const phoneFilled = phoneInput && phoneDigits(phoneInput.value).length > 0;
-        const emailFilled = emailInput && emailInput.value.trim().length > 0;
         const count = selectedSeats.length;
         const overLimit = count > maxTicketsPerUser;
-        return consent && nameFilled && phoneFilled && emailFilled && count > 0 && !overLimit;
+        return consent && nameFilled && phoneFilled && isCustomerEmailValid() && count > 0 && !overLimit;
     }
 
     if (consentData) consentData.addEventListener('change', updatePayBtnState);
     if (consentPayment) consentPayment.addEventListener('change', updatePayBtnState);
     if (nameInput) nameInput.addEventListener('input', updatePayBtnState);
     if (phoneInput) phoneInput.addEventListener('input', updatePayBtnState);
-    if (emailInput) emailInput.addEventListener('input', updatePayBtnState);
+    if (emailInput) {
+        emailInput.addEventListener('input', function () {
+            updateEmailFeedback();
+            updatePayBtnState();
+        });
+        emailInput.addEventListener('blur', function () {
+            emailTouched = true;
+            updateEmailFeedback();
+        });
+    }
     if (applyPromoBtn) applyPromoBtn.addEventListener('click', function () { applyPromoCode(); });
     if (generalAdmissionQuantity) {
         generalAdmissionQuantity.addEventListener('input', updateGeneralAdmissionSelection);
@@ -958,6 +982,12 @@
     }
 
     function startPayment() {
+        if (!isCustomerEmailValid()) {
+            emailTouched = true;
+            updateEmailFeedback();
+            showError('Укажите корректный email, например name@example.com');
+            return;
+        }
         // Guard: block payment if form is not fully valid.
         // The button should already be disabled via updatePayBtnState(),
         // but we check here to prevent any edge cases where clicks slip through.
