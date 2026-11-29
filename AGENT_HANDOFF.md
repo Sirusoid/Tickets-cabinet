@@ -64,7 +64,7 @@ ZHASSAHNA_TICKET_PUBLIC_SECRET=...
 ## Вход и сессии
 
 - `/index.php` направляет гостя на `/login.php`.
-- Авторизованный пользователь попадает на `/dashboard.php`.
+- Авторизованный пользователь попадает на `/dashboard.php` (роль `scanner` — на `/scanner.php`).
 - `require_login()` находится в `includes/auth.php`.
 - Сессия имеет HttpOnly/SameSite cookie и strict mode.
 - ID сессии меняется после успешного входа.
@@ -75,34 +75,33 @@ ZHASSAHNA_TICKET_PUBLIC_SECRET=...
 
 ## Структура интерфейса
 
-- `includes/header.php` — общий HTML head, верхняя шапка и текущий пользователь.
-- `includes/sidebar.php` — основное меню, настройки и выход.
+- `includes/header.php` — общий HTML head, верхняя sticky-шапка (`.admin-header`), кнопка переключения сайдбара `#sidebar-toggle` внутри `.brand` и текущий пользователь.
+- `includes/sidebar.php` — основное меню (включая `Панель`, `Отчёты`, `Аналитика`, `Касса`, `Руководство кассира`, `Расписание`, `Спектакли`, `Билеты`, `Сканер QR`, `Промокоды`, `Возвраты`, `Клиенты`, `Актёры`, `Залы`, `Логи ошибок`, а для `admin` также `Журнал действий` и `Тест email`), подменю настроек и выход; на десктопе сворачивается в панельку с иконками (`68px`) и имеет центральную ручку `#sidebar-resize-handle` на правой границе (клик сворачивает/разворачивает, перетаскивание изменяет ширину `170–360px` с сохранением в `localStorage`); на экранах `<= 768px` автоматически сворачивается.
 - `includes/footer.php` — общий JS, тосты и глобальные модалки.
 - `includes/panel.php` — заголовок раздела.
-- `dashboard.php` — основная панель с содержимым отчёта продаж.
-- `reports/sales.php` — источник отчётного содержимого, умеет работать во встроенном режиме через `$reportsEmbedded`.
- - `assets/css/admin.css` — стили для интерфейса, включая стили для заголовка (sticky) и кнопки переключения сайдбара. Кнопка теперь находится внутри `header` и отображается только при свернутом сайдбаре.
-
-Пункты «Отчёты» и «Тесты» удалены из sidebar.
+- `dashboard.php` — компактная рабочая панель со сводкой продаж за сегодня и списком сегодняшних сеансов (использует `includes/reporting.php`; роль `scanner` перенаправляется на `/scanner.php`).
+- `reports/sales.php` — подробный отчёт продаж (также поддерживает встроенный режим через `$reportsEmbedded`).
+- `assets/css/admin.css` — стили интерфейса: sticky-шапка `.admin-header`, всегда видимая кнопка `.sidebar-toggle` (`display: inline-block`), фиксированный отступ `.admin-header .brand` (`margin-left: 12px`) и мобильное overlay-поведение сайдбара.
 
 ## Настройки
 
 Страницы настроек:
 
 - `settings/general.php` — общие параметры и режим обслуживания;
-- `settings/security.php` — парольная политика и безопасность сессий;
 - `settings/interface.php` — интерфейс без preview витрины;
 - `settings/tickets.php` — лимиты билетов и резервы;
+- `settings/discounts.php` — типы билетов и размеры скидок для кассы;
 - `settings/payment.php` — эквайринг;
 - `settings/notifications.php` — callback/уведомления;
 - `settings/email.php` — почта и письма с билетами;
+- `settings/security.php` — парольная политика и безопасность сессий;
 - `settings/users.php` — сотрудники;
 - `settings/permissions.php` — роли и доступы.
 - `admin/cashier_manual.php` — защищённое руководство кассира; доступ управляется правом `cashier_manual`.
 
 Все стандартные настройки сохраняются в таблице `settings` через `includes/settings_manager.php`.
 
-Доступ к странице `admin/error_logs.php` управляется правом `error_logs` в матрице ролей. Перед использованием страницы на существующей базе применить `sql/migration_error_logs.sql`.
+Доступ к странице `admin/error_logs.php` управляется правом `error_logs` в матрице ролей.
 Срок хранения задаётся ключом `system.error_log_retention_days`; автоматическую очистку выполняет `tools/cron_cleanup_error_logs.php`.
 
 ## Режим обслуживания
@@ -238,8 +237,8 @@ php -r "require 'vendor/autoload.php'; echo class_exists('PhpOffice\\PhpSpreadsh
 
 ## UI изменения
 
-- `assets/css/admin.css` обновлён: заголовок сделан sticky, кнопка переключения сайдбара переместилась внутрь заголовка и видна только при свернутом сайдбаре. Маргин бренда меняется в зависимости от состояния сайдбара.
-- `assets/js/tickets_list.js`: кнопка «Возврат» скрыта для билетов со статусом `used` («Использован»). Условие на строке 299: `if (!isRefunded && t.status !== 'used')`. Для статуса `cancelled` кнопка disabled, но видна.
+- `includes/header.php`, `includes/sidebar.php`, `assets/css/admin.css`: шапка `.admin-header` сделана sticky; кнопка `#sidebar-toggle` находится внутри `.brand` в шапке и всегда видима (`display: inline-block`); отступ `.admin-header .brand` фиксирован (`12px`). На десктопе сайдбар сворачивается в узкую панельку с иконками (`68px`), а на середине его правой границы расположена кнопка `#sidebar-resize-handle` (клик — свернуть/развернуть, перетаскивание — плавно изменить ширину в диапазоне `170–360px`, с автосворачиванием при `< 125px`); состояние и ширина сохраняются в `localStorage`. На экранах `<= 768px` сайдбар автоматически сворачивается в скрытую overlay-шторку.
+- `assets/js/tickets_list.js`: кнопка «Возврат» скрыта для билетов со статусом `used` («Использован») и для уже возвращённых билетов. Условие на строке 333: `if (!isRefunded && t.status !== 'used')`. Для статуса `cancelled` кнопка `disabled`, но видна.
 
 ## Известные ограничения
 

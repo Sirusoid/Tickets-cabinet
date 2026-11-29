@@ -75,7 +75,7 @@ $isSettingsExpanded = $isSettingsPath ? 'true' : 'false';
         }
         $isActive = ($active === $item['id']) ? ' is-active' : '';
       ?>
-        <a role="button" href="<?= h($item['href']) ?>" class="sidebar-button<?= $isActive ?>" data-menu-id="<?= h($item['id']) ?>">
+        <a role="button" href="<?= h($item['href']) ?>" class="sidebar-button<?= $isActive ?>" data-menu-id="<?= h($item['id']) ?>" title="<?= h($item['label']) ?>" aria-label="<?= h($item['label']) ?>">
           <span class="sidebar-button__icon" aria-hidden="true"><?= $item['icon'] ?></span>
           <span class="sidebar-button__label"><?= h($item['label']) ?></span>
         </a>
@@ -91,6 +91,8 @@ $isSettingsExpanded = $isSettingsPath ? 'true' : 'false';
         class="sidebar-button sidebar-button--muted sidebar-settings-toggle<?= ($active === 'settings' || $isSettingsPath ? ' is-active' : '') ?>"
         aria-expanded="<?= h($isSettingsExpanded) ?>"
         aria-controls="sidebar-settings-submenu"
+        title="Настройки"
+        aria-label="Настройки"
       >
         <span class="sidebar-button__icon" aria-hidden="true">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 15.5A3.5 3.5 0 1 0 12 8.5a3.5 3.5 0 0 0 0 7z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09c.67 0 1.2-.5 1.51-1a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06c.5.5 1.2.67 1.82.33.5-.28 1.1-.44 1.51-1V3a2 2 0 0 1 4 0v.09c.41.56 1.01.72 1.51 1 .62.34 1.32.17 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06c-.28.5-.44 1.1-.33 1.82.28.5.44 1.1 1 1.51H21a2 2 0 0 1 0 4h-.09c-.56 0-1.2.5-1.51 1z" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -119,7 +121,7 @@ $isSettingsExpanded = $isSettingsPath ? 'true' : 'false';
 
       <form id="logoutForm" method="post" action="/logout.php" style="margin:0;">
         <input type="hidden" name="csrf_token" value="<?= h($csrf_token ?? '') ?>">
-        <button id="logoutButton" type="button" class="sidebar-button sidebar-button--muted" style="width:100%; text-align:left; border:none; background:transparent;">
+        <button id="logoutButton" type="button" class="sidebar-button sidebar-button--muted" style="width:100%; text-align:left; border:none; background:transparent;" title="Выход" aria-label="Выход">
           <span class="sidebar-button__icon" aria-hidden="true">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M16 17l5-5-5-5M21 12H9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M13 19H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </span>
@@ -128,17 +130,118 @@ $isSettingsExpanded = $isSettingsPath ? 'true' : 'false';
       </form>
     </div>
   </div>
+  <button
+    type="button"
+    id="sidebar-resize-handle"
+    class="sidebar-resize-handle"
+    aria-label="Свернуть или изменить ширину меню"
+    aria-expanded="true"
+    title="Клик — свернуть в иконки или развернуть; перетаскивание — изменить ширину"
+  >
+    <svg class="sidebar-resize-handle__icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M15 6l-6 6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+  </button>
 </aside>
 
 <script>
 (function(){
   var toggle = document.getElementById('sidebar-toggle');
   var sidebar = document.getElementById('admin-sidebar');
+  var resizeHandle = document.getElementById('sidebar-resize-handle');
   var settingsToggle = document.getElementById('sidebar-settings-toggle');
   var settingsSubmenu = document.getElementById('sidebar-settings-submenu');
 
+  var STORAGE_COLLAPSED_KEY = 'zhassahna_sidebar_collapsed';
+  var STORAGE_WIDTH_KEY = 'zhassahna_sidebar_width';
+  var DEFAULT_WIDTH = 220;
+  var MIN_WIDTH = 170;
+  var MAX_WIDTH = 360;
+  var COLLAPSE_DRAG_THRESHOLD = 125;
+
+  var mobileSidebarQuery = typeof window.matchMedia === 'function'
+    ? window.matchMedia('(max-width: 768px)')
+    : null;
+
+  function isMobileViewport() {
+    return mobileSidebarQuery ? mobileSidebarQuery.matches : window.innerWidth <= 768;
+  }
+
+  function clampWidth(width) {
+    return Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(width)));
+  }
+
+  function readSavedWidth() {
+    try {
+      var raw = window.localStorage ? window.localStorage.getItem(STORAGE_WIDTH_KEY) : null;
+      var parsed = raw ? parseInt(raw, 10) : NaN;
+      return Number.isFinite(parsed) ? clampWidth(parsed) : DEFAULT_WIDTH;
+    } catch (e) {
+      return DEFAULT_WIDTH;
+    }
+  }
+
+  function readSavedCollapsed() {
+    try {
+      return window.localStorage ? window.localStorage.getItem(STORAGE_COLLAPSED_KEY) === '1' : false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function writeStorage(key, value) {
+    try {
+      if (window.localStorage) {
+        window.localStorage.setItem(key, value);
+      }
+    } catch (e) {
+      // Ignore storage errors in restricted contexts.
+    }
+  }
+
+  var savedWidth = readSavedWidth();
+
+  function applyDesktopWidth(width) {
+    document.documentElement.style.setProperty('--sidebar-width', clampWidth(width) + 'px');
+  }
+
+  function setCollapsedState(collapsed, persist) {
+    if (!sidebar) {
+      return;
+    }
+    var isCollapsed = Boolean(collapsed);
+    var isMobile = isMobileViewport();
+
+    document.body.classList.toggle('sidebar-collapsed', isCollapsed);
+    sidebar.setAttribute('aria-hidden', isMobile && isCollapsed ? 'true' : 'false');
+
+    var expandedAttr = isCollapsed ? 'false' : 'true';
+    if (toggle) {
+      toggle.setAttribute('aria-expanded', expandedAttr);
+    }
+    if (resizeHandle) {
+      resizeHandle.setAttribute('aria-expanded', expandedAttr);
+      resizeHandle.setAttribute(
+        'title',
+        isCollapsed
+          ? 'Клик — развернуть меню; потяните вправо — задать ширину'
+          : 'Клик — свернуть в иконки; перетаскивание — изменить ширину'
+      );
+    }
+
+    if (persist && !isMobile) {
+      writeStorage(STORAGE_COLLAPSED_KEY, isCollapsed ? '1' : '0');
+    }
+  }
+
   if (settingsToggle && settingsSubmenu) {
     settingsToggle.addEventListener('click', function(){
+      if (!isMobileViewport() && document.body.classList.contains('sidebar-collapsed')) {
+        setCollapsedState(false, true);
+        settingsToggle.setAttribute('aria-expanded', 'true');
+        settingsSubmenu.classList.remove('is-collapsed');
+        return;
+      }
       var expanded = settingsToggle.getAttribute('aria-expanded') === 'true';
       settingsToggle.setAttribute('aria-expanded', expanded ? 'false' : 'true');
       settingsSubmenu.classList.toggle('is-collapsed', expanded);
@@ -147,43 +250,107 @@ $isSettingsExpanded = $isSettingsPath ? 'true' : 'false';
 
   if (toggle && sidebar) {
     toggle.addEventListener('click', function(){
-      // Переключаем класс для скрытия/показа сайдбара
-      var currentlyHidden = sidebar.getAttribute('aria-hidden') === 'true';
-      var newHidden = !currentlyHidden;
-      sidebar.setAttribute('aria-hidden', newHidden ? 'true' : 'false');
-      document.body.classList.toggle('sidebar-collapsed', newHidden);
-      // Кнопка остаётся видимой; её стили задаются через CSS
+      var nextCollapsed = !document.body.classList.contains('sidebar-collapsed');
+      setCollapsedState(nextCollapsed, !isMobileViewport());
     });
   }
 
-  var mobileSidebarQuery = typeof window.matchMedia === 'function'
-    ? window.matchMedia('(max-width: 768px)')
-    : null;
-  function collapseSidebarOnMobile() {
-    var isMobile = mobileSidebarQuery ? mobileSidebarQuery.matches : window.innerWidth <= 768;
-    if (!sidebar || !isMobile) {
-      return;
-    }
-    sidebar.setAttribute('aria-hidden', 'true');
-    document.body.classList.add('sidebar-collapsed');
+  if (resizeHandle && sidebar) {
+    var suppressNextClick = false;
+
+    resizeHandle.addEventListener('pointerdown', function(event) {
+      if (isMobileViewport()) {
+        return;
+      }
+      if (typeof event.button === 'number' && event.button !== 0) {
+        return;
+      }
+
+      event.preventDefault();
+      var startX = event.clientX;
+      var startCollapsed = document.body.classList.contains('sidebar-collapsed');
+      var startWidth = startCollapsed ? 68 : sidebar.getBoundingClientRect().width;
+      var didDrag = false;
+
+      function onPointerMove(moveEvent) {
+        var dx = moveEvent.clientX - startX;
+        if (!didDrag && Math.abs(dx) >= 4) {
+          didDrag = true;
+          document.body.classList.add('sidebar-resizing');
+        }
+        if (!didDrag) {
+          return;
+        }
+
+        var pointerWidth = startWidth + dx;
+        if (pointerWidth < COLLAPSE_DRAG_THRESHOLD) {
+          setCollapsedState(true, false);
+          return;
+        }
+
+        var nextWidth = clampWidth(pointerWidth);
+        if (document.body.classList.contains('sidebar-collapsed')) {
+          setCollapsedState(false, false);
+        }
+        savedWidth = nextWidth;
+        applyDesktopWidth(nextWidth);
+      }
+
+      function onPointerUp() {
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerUp);
+        document.body.classList.remove('sidebar-resizing');
+
+        if (didDrag) {
+          suppressNextClick = true;
+          writeStorage(STORAGE_WIDTH_KEY, String(savedWidth));
+          writeStorage(STORAGE_COLLAPSED_KEY, document.body.classList.contains('sidebar-collapsed') ? '1' : '0');
+        }
+      }
+
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerUp);
+    });
+
+    resizeHandle.addEventListener('click', function() {
+      if (suppressNextClick) {
+        suppressNextClick = false;
+        return;
+      }
+      var nextCollapsed = !document.body.classList.contains('sidebar-collapsed');
+      setCollapsedState(nextCollapsed, true);
+    });
   }
 
   if (sidebar) {
-    collapseSidebarOnMobile();
-    if (mobileSidebarQuery && typeof mobileSidebarQuery.addEventListener === 'function') {
-      mobileSidebarQuery.addEventListener('change', function(event) {
-        if (event.matches) {
-          collapseSidebarOnMobile();
-        }
-      });
-    } else if (mobileSidebarQuery && typeof mobileSidebarQuery.addListener === 'function') {
-      mobileSidebarQuery.addListener(function(event) {
-        if (event.matches) {
-          collapseSidebarOnMobile();
-        }
-      });
+    applyDesktopWidth(savedWidth);
+    if (isMobileViewport()) {
+      setCollapsedState(true, false);
     } else {
-      window.addEventListener('resize', collapseSidebarOnMobile);
+      setCollapsedState(readSavedCollapsed(), false);
+    }
+
+    var onMediaChange = function(event) {
+      if (event.matches) {
+        setCollapsedState(true, false);
+      } else {
+        applyDesktopWidth(savedWidth);
+        setCollapsedState(readSavedCollapsed(), false);
+      }
+    };
+
+    if (mobileSidebarQuery && typeof mobileSidebarQuery.addEventListener === 'function') {
+      mobileSidebarQuery.addEventListener('change', onMediaChange);
+    } else if (mobileSidebarQuery && typeof mobileSidebarQuery.addListener === 'function') {
+      mobileSidebarQuery.addListener(onMediaChange);
+    } else {
+      window.addEventListener('resize', function() {
+        if (isMobileViewport()) {
+          setCollapsedState(true, false);
+        }
+      });
     }
   }
 })();

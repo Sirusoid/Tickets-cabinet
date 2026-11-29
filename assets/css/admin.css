@@ -147,15 +147,6 @@ html { box-sizing: border-box; }
   padding: 14px 20px;
   background: linear-gradient(180deg, #fff, #fbfdff);
   border-bottom: 1px solid var(--surface-border);
-/* Adjust container margin when sidebar collapsed */
-.admin-sidebar[aria-hidden="false"] + .container {
-  margin-left: 220px;
-}
-
-.admin-sidebar[aria-hidden="true"] + .container {
-  margin-left: 0;
-}
-
 }
 .admin-header .brand a { font-weight:500; color:var(--accent); text-decoration:none; font-size:16px; }
 .admin-header nav a { margin-left:12px; color:var(--muted); text-decoration:none; font-size:14px; }
@@ -895,24 +886,87 @@ button.btn-secondary[disabled] {
 
 /* Sidebar */
 /* Sidebar visual update */
-  .admin-sidebar {
-    position: fixed;
-    left: 0;
-    /* Sidebar starts below the header – adding a small margin to avoid overlap */
-    top: 64px; /* default desktop width */
-    bottom: 0;
-    width: 220px;
+:root {
+  --sidebar-width: 220px;
+  --sidebar-collapsed-width: 68px;
+}
+
+.admin-sidebar {
+  position: fixed;
+  left: 0;
+  /* Sidebar starts below the header – adding a small margin to avoid overlap */
+  top: 64px;
+  bottom: 0;
+  width: var(--sidebar-width, 220px);
   background: #ffffff; /* белый фон панели */
   color: #0f1724;
   border-right: 1px solid #e6e9ee;
-  overflow-y: auto;
-  transition: transform .22s ease, box-shadow .22s ease;
+  overflow: visible;
+  transition: width .22s ease, transform .22s ease, box-shadow .22s ease;
   z-index: 1000;
 }
 .admin-sidebar[aria-hidden="true"] { transform: translateX(-100%); }
 
-/* Sidebar inner spacing */
-.sidebar-inner { padding: 12px 10px; }
+/* Sidebar inner spacing & scrolling */
+.sidebar-inner {
+  padding: 12px 10px;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  box-sizing: border-box;
+}
+
+/* Center edge handle: click to collapse/expand, drag to resize */
+.sidebar-resize-handle {
+  position: absolute;
+  top: 50%;
+  right: -13px;
+  transform: translateY(-50%);
+  width: 26px;
+  height: 48px;
+  padding: 0;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #d8e0ea;
+  box-shadow: 0 2px 8px rgba(15, 23, 36, 0.10);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #475569;
+  cursor: ew-resize;
+  z-index: 1002;
+  touch-action: none;
+  transition: background .16s ease, color .16s ease, border-color .16s ease, box-shadow .16s ease;
+}
+
+.sidebar-resize-handle:hover,
+.sidebar-resize-handle:focus-visible {
+  background: #f8fbff;
+  color: #2f86eb;
+  border-color: #93c5fd;
+  box-shadow: 0 4px 12px rgba(47, 134, 235, 0.16);
+  outline: none;
+}
+
+.sidebar-resize-handle__icon {
+  width: 14px;
+  height: 14px;
+  transition: transform .2s ease;
+}
+
+.sidebar-collapsed .sidebar-resize-handle__icon {
+  transform: rotate(180deg);
+}
+
+body.sidebar-resizing {
+  user-select: none;
+  cursor: ew-resize;
+}
+
+body.sidebar-resizing .admin-sidebar,
+body.sidebar-resizing .with-sidebar .container {
+  transition: none !important;
+}
 
 /* Button-like menu items: иконка + лейбл как единый элемент */
 .sidebar-menu { display:flex; flex-direction:column; gap:8px; margin:0; padding:0; }
@@ -947,7 +1001,14 @@ button.btn-secondary[disabled] {
 }
 
 /* Лейбл */
-.sidebar-button__label { flex:1; text-align:left; white-space:nowrap; }
+.sidebar-button__label {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 /* Hover / focus — анимация фона и смена цвета шрифта */
 .sidebar-button:hover,
@@ -1043,16 +1104,53 @@ button.btn-secondary[disabled] {
 }
 
 /* Layout adjustments when sidebar present */
-.with-sidebar .container { margin-left: 240px; padding: 18px; transition: margin-left .22s ease; }
-.sidebar-collapsed .admin-sidebar { transform: translateX(-100%); }
-.sidebar-collapsed .container { margin-left: 16px; }
+.with-sidebar .container {
+  margin-left: calc(var(--sidebar-width, 220px) + 20px);
+  padding: 18px;
+  transition: margin-left .22s ease;
+}
+
+@media (min-width: 769px) {
+  .sidebar-collapsed .admin-sidebar {
+    width: var(--sidebar-collapsed-width, 68px);
+    transform: none;
+  }
+  .sidebar-collapsed .sidebar-inner {
+    padding: 12px 8px;
+  }
+  .sidebar-collapsed .sidebar-button {
+    justify-content: center;
+    padding: 10px 0;
+    gap: 0;
+  }
+  .sidebar-collapsed .sidebar-button__label,
+  .sidebar-collapsed .sidebar-settings-toggle__caret,
+  .sidebar-collapsed .sidebar-submenu {
+    display: none !important;
+  }
+  .with-sidebar.sidebar-collapsed .container {
+    margin-left: calc(var(--sidebar-collapsed-width, 68px) + 20px);
+  }
+}
 
 /* Responsive Sidebar*/
-  @media (max-width: 900px) {
-    /* Adjust sidebar top offset for small screens to maintain margin */
-    .admin-sidebar { width: 200px; top: 60px; }
+@media (max-width: 768px) {
+  /* Adjust sidebar top offset for small screens to maintain margin */
+  .admin-sidebar {
+    width: 220px;
+    top: 60px;
+  }
+  .sidebar-collapsed .admin-sidebar {
+    transform: translateX(-100%);
+  }
+  .admin-sidebar[aria-hidden="false"] {
+    box-shadow: 0 12px 32px rgba(15, 23, 36, 0.16);
+  }
+  .sidebar-resize-handle {
+    display: none;
+  }
   .with-sidebar .container { margin-left: 0; padding: 12px; }
-  .sidebar-collapsed .container { margin-left: 0; }
+  .with-sidebar.sidebar-collapsed .container { margin-left: 0; }
 }
 
 /* Панели (независимые блоки) */
