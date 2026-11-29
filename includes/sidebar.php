@@ -90,7 +90,7 @@ $isSettingsExpanded = $isSettingsPath ? 'true' : 'false';
           }
           $isActive = ($active === $item['id']) ? ' is-active' : '';
         ?>
-          <a role="button" href="<?= h($item['href']) ?>" class="sidebar-button<?= $isActive ?>" data-menu-id="<?= h($item['id']) ?>" title="<?= h($item['label']) ?>" aria-label="<?= h($item['label']) ?>">
+          <a role="button" href="<?= h($item['href']) ?>" class="sidebar-button<?= $isActive ?>" data-menu-id="<?= h($item['id']) ?>" data-tooltip="<?= h($item['label']) ?>" aria-label="<?= h($item['label']) ?>">
             <span class="sidebar-button__icon" aria-hidden="true"><?= $item['icon'] ?></span>
             <span class="sidebar-button__label"><?= h($item['label']) ?></span>
           </a>
@@ -121,7 +121,7 @@ $isSettingsExpanded = $isSettingsPath ? 'true' : 'false';
         class="sidebar-button sidebar-button--muted sidebar-settings-toggle<?= ($active === 'settings' || $isSettingsPath ? ' is-active' : '') ?>"
         aria-expanded="<?= h($isSettingsExpanded) ?>"
         aria-controls="sidebar-settings-submenu"
-        title="Настройки"
+        data-tooltip="Настройки"
         aria-label="Настройки"
       >
         <span class="sidebar-button__icon" aria-hidden="true">
@@ -151,7 +151,7 @@ $isSettingsExpanded = $isSettingsPath ? 'true' : 'false';
 
       <form id="logoutForm" method="post" action="/logout.php" style="margin:0;">
         <input type="hidden" name="csrf_token" value="<?= h($csrf_token ?? '') ?>">
-        <button id="logoutButton" type="button" class="sidebar-button sidebar-button--muted" style="width:100%; text-align:left; border:none; background:transparent;" title="Выход" aria-label="Выход">
+        <button id="logoutButton" type="button" class="sidebar-button sidebar-button--muted" style="width:100%; text-align:left; border:none; background:transparent;" data-tooltip="Выход" aria-label="Выход">
           <span class="sidebar-button__icon" aria-hidden="true">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M16 17l5-5-5-5M21 12H9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M13 19H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </span>
@@ -172,6 +172,7 @@ $isSettingsExpanded = $isSettingsPath ? 'true' : 'false';
       <path d="M15 6l-6 6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   </button>
+  <div id="sidebar-tooltip" class="sidebar-tooltip" role="tooltip" aria-hidden="true"></div>
 </aside>
 
 <script>
@@ -182,6 +183,7 @@ $isSettingsExpanded = $isSettingsPath ? 'true' : 'false';
   var scrollUpBtn = document.getElementById('sidebar-scroll-up');
   var scrollDownBtn = document.getElementById('sidebar-scroll-down');
   var resizeHandle = document.getElementById('sidebar-resize-handle');
+  var tooltipEl = document.getElementById('sidebar-tooltip');
   var settingsToggle = document.getElementById('sidebar-settings-toggle');
   var settingsSubmenu = document.getElementById('sidebar-settings-submenu');
 
@@ -192,6 +194,7 @@ $isSettingsExpanded = $isSettingsPath ? 'true' : 'false';
   var MIN_WIDTH = 170;
   var MAX_WIDTH = 360;
   var COLLAPSE_DRAG_THRESHOLD = 125;
+  var TOOLTIP_DELAY_MS = 80;
 
   var mobileSidebarQuery = typeof window.matchMedia === 'function'
     ? window.matchMedia('(max-width: 768px)')
@@ -284,11 +287,110 @@ $isSettingsExpanded = $isSettingsPath ? 'true' : 'false';
       writeStorage(STORAGE_COLLAPSED_KEY, isCollapsed ? '1' : '0');
     }
 
+    if (!isCollapsed || isMobile) {
+      hideSidebarTooltip();
+    }
+
     if (typeof window.requestAnimationFrame === 'function') {
       window.requestAnimationFrame(updateScrollButtons);
     } else {
       updateScrollButtons();
     }
+  }
+
+  var tooltipTimer = null;
+  var activeTooltipTarget = null;
+
+  function hideSidebarTooltip() {
+    if (tooltipTimer) {
+      clearTimeout(tooltipTimer);
+      tooltipTimer = null;
+    }
+    activeTooltipTarget = null;
+    if (tooltipEl) {
+      tooltipEl.classList.remove('is-visible');
+      tooltipEl.setAttribute('aria-hidden', 'true');
+    }
+  }
+
+  function showSidebarTooltip(target) {
+    if (!tooltipEl || !target || isMobileViewport() || !document.body.classList.contains('sidebar-collapsed')) {
+      return;
+    }
+    var text = target.getAttribute('data-tooltip');
+    if (!text) {
+      return;
+    }
+    var rect = target.getBoundingClientRect();
+    if (rect.height <= 0 || rect.width <= 0) {
+      return;
+    }
+    tooltipEl.textContent = text;
+    tooltipEl.style.left = Math.round(rect.right + 10) + 'px';
+    tooltipEl.style.top = Math.round(rect.top + rect.height / 2) + 'px';
+    tooltipEl.setAttribute('aria-hidden', 'false');
+    tooltipEl.classList.add('is-visible');
+  }
+
+  function scheduleSidebarTooltip(target) {
+    if (!tooltipEl || !target || isMobileViewport() || !document.body.classList.contains('sidebar-collapsed')) {
+      return;
+    }
+    if (activeTooltipTarget === target && tooltipEl.classList.contains('is-visible')) {
+      return;
+    }
+    if (tooltipTimer) {
+      clearTimeout(tooltipTimer);
+    }
+    activeTooltipTarget = target;
+    tooltipTimer = setTimeout(function() {
+      tooltipTimer = null;
+      if (activeTooltipTarget === target) {
+        showSidebarTooltip(target);
+      }
+    }, TOOLTIP_DELAY_MS);
+  }
+
+  if (sidebar && tooltipEl) {
+    sidebar.addEventListener('mouseover', function(event) {
+      var btn = event.target && event.target.closest ? event.target.closest('.sidebar-button[data-tooltip]') : null;
+      if (!btn || !sidebar.contains(btn)) {
+        return;
+      }
+      if (event.relatedTarget && btn.contains(event.relatedTarget)) {
+        return;
+      }
+      scheduleSidebarTooltip(btn);
+    });
+
+    sidebar.addEventListener('mouseout', function(event) {
+      var btn = event.target && event.target.closest ? event.target.closest('.sidebar-button[data-tooltip]') : null;
+      if (!btn) {
+        return;
+      }
+      if (event.relatedTarget && btn.contains(event.relatedTarget)) {
+        return;
+      }
+      if (activeTooltipTarget === btn) {
+        hideSidebarTooltip();
+      }
+    });
+
+    sidebar.addEventListener('focusin', function(event) {
+      var btn = event.target && event.target.closest ? event.target.closest('.sidebar-button[data-tooltip]') : null;
+      if (btn && sidebar.contains(btn)) {
+        scheduleSidebarTooltip(btn);
+      }
+    });
+
+    sidebar.addEventListener('focusout', function(event) {
+      var btn = event.target && event.target.closest ? event.target.closest('.sidebar-button[data-tooltip]') : null;
+      if (btn && activeTooltipTarget === btn) {
+        hideSidebarTooltip();
+      }
+    });
+
+    sidebar.addEventListener('click', hideSidebarTooltip);
   }
 
   function setScrollButtonVisible(btn, visible) {
@@ -378,6 +480,7 @@ $isSettingsExpanded = $isSettingsPath ? 'true' : 'false';
       scrollMenuBy(1);
     });
     menuEl.addEventListener('scroll', function() {
+      hideSidebarTooltip();
       updateScrollButtons();
       saveSidebarScrollTop();
     }, { passive: true });
