@@ -1051,6 +1051,14 @@ body.sidebar-resizing .with-sidebar .container {
 }
 
 /* Button-like menu items: иконка + лейбл как единый элемент */
+.sidebar-menu-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .sidebar-menu {
   display: flex;
   flex-direction: column;
@@ -1061,6 +1069,69 @@ body.sidebar-resizing .with-sidebar .container {
   overflow-x: hidden;
   margin: 0;
   padding: 0 10px 10px;
+}
+
+.sidebar-scroll-btn {
+  position: absolute;
+  left: 50%;
+  width: 44px;
+  height: 22px;
+  padding: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border: 1px solid #dbe4f0;
+  box-shadow: 0 4px 12px rgba(15, 23, 36, 0.10);
+  color: #475569;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 4;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .18s ease, transform .18s ease, color .16s ease, border-color .16s ease, background-color .16s ease, box-shadow .16s ease, visibility .18s ease;
+}
+
+.sidebar-scroll-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.sidebar-scroll-btn--up {
+  top: 4px;
+  transform: translate(-50%, -4px);
+}
+
+.sidebar-scroll-btn--down {
+  bottom: 8px;
+  transform: translate(-50%, 4px);
+}
+
+.sidebar-scroll-btn.is-visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+}
+
+.sidebar-scroll-btn:hover,
+.sidebar-scroll-btn:focus-visible {
+  background: #f1f6fe;
+  color: #2f86eb;
+  border-color: #93c5fd;
+  box-shadow: 0 6px 16px rgba(47, 134, 235, 0.18);
+  outline: none;
+}
+
+.sidebar-scroll-btn--up.is-visible:hover {
+  transform: translate(-50%, -1px);
+}
+
+.sidebar-scroll-btn--down.is-visible:hover {
+  transform: translate(-50%, 1px);
 }
 
 .sidebar-bottom {

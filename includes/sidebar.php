@@ -68,19 +68,49 @@ $isSettingsExpanded = $isSettingsPath ? 'true' : 'false';
 ?>
 <aside class="admin-sidebar" id="admin-sidebar" aria-hidden="false">
   <div class="sidebar-inner">
-    <nav class="sidebar-menu" role="navigation" aria-label="Главная навигация">
-      <?php foreach ($menu as $item):
-        if (!$isAllowed($item['perm'] ?? null, false)) {
-          continue;
-        }
-        $isActive = ($active === $item['id']) ? ' is-active' : '';
-      ?>
-        <a role="button" href="<?= h($item['href']) ?>" class="sidebar-button<?= $isActive ?>" data-menu-id="<?= h($item['id']) ?>" title="<?= h($item['label']) ?>" aria-label="<?= h($item['label']) ?>">
-          <span class="sidebar-button__icon" aria-hidden="true"><?= $item['icon'] ?></span>
-          <span class="sidebar-button__label"><?= h($item['label']) ?></span>
-        </a>
-      <?php endforeach; ?>
-    </nav>
+    <div class="sidebar-menu-wrap">
+      <button
+        type="button"
+        id="sidebar-scroll-up"
+        class="sidebar-scroll-btn sidebar-scroll-btn--up"
+        aria-label="Прокрутить меню вверх"
+        aria-hidden="true"
+        tabindex="-1"
+        title="Прокрутить вверх"
+      >
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M6 15l6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+
+      <nav class="sidebar-menu" id="sidebar-menu" role="navigation" aria-label="Главная навигация">
+        <?php foreach ($menu as $item):
+          if (!$isAllowed($item['perm'] ?? null, false)) {
+            continue;
+          }
+          $isActive = ($active === $item['id']) ? ' is-active' : '';
+        ?>
+          <a role="button" href="<?= h($item['href']) ?>" class="sidebar-button<?= $isActive ?>" data-menu-id="<?= h($item['id']) ?>" title="<?= h($item['label']) ?>" aria-label="<?= h($item['label']) ?>">
+            <span class="sidebar-button__icon" aria-hidden="true"><?= $item['icon'] ?></span>
+            <span class="sidebar-button__label"><?= h($item['label']) ?></span>
+          </a>
+        <?php endforeach; ?>
+      </nav>
+
+      <button
+        type="button"
+        id="sidebar-scroll-down"
+        class="sidebar-scroll-btn sidebar-scroll-btn--down"
+        aria-label="Прокрутить меню вниз"
+        aria-hidden="true"
+        tabindex="-1"
+        title="Прокрутить вниз"
+      >
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+    </div>
 
     <!-- Нижняя группа: Настройки и Выход -->
     <div class="sidebar-bottom">
@@ -148,6 +178,9 @@ $isSettingsExpanded = $isSettingsPath ? 'true' : 'false';
 (function(){
   var toggle = document.getElementById('sidebar-toggle');
   var sidebar = document.getElementById('admin-sidebar');
+  var menuEl = document.getElementById('sidebar-menu');
+  var scrollUpBtn = document.getElementById('sidebar-scroll-up');
+  var scrollDownBtn = document.getElementById('sidebar-scroll-down');
   var resizeHandle = document.getElementById('sidebar-resize-handle');
   var settingsToggle = document.getElementById('sidebar-settings-toggle');
   var settingsSubmenu = document.getElementById('sidebar-settings-submenu');
@@ -231,6 +264,65 @@ $isSettingsExpanded = $isSettingsPath ? 'true' : 'false';
 
     if (persist && !isMobile) {
       writeStorage(STORAGE_COLLAPSED_KEY, isCollapsed ? '1' : '0');
+    }
+
+    if (typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(updateScrollButtons);
+    } else {
+      updateScrollButtons();
+    }
+  }
+
+  function setScrollButtonVisible(btn, visible) {
+    if (!btn) {
+      return;
+    }
+    btn.classList.toggle('is-visible', visible);
+    btn.setAttribute('aria-hidden', visible ? 'false' : 'true');
+    btn.tabIndex = visible ? 0 : -1;
+  }
+
+  function updateScrollButtons() {
+    if (!menuEl || !scrollUpBtn || !scrollDownBtn) {
+      return;
+    }
+    var maxScroll = menuEl.scrollHeight - menuEl.clientHeight;
+    if (maxScroll <= 2) {
+      setScrollButtonVisible(scrollUpBtn, false);
+      setScrollButtonVisible(scrollDownBtn, false);
+      return;
+    }
+    var atTop = menuEl.scrollTop <= 2;
+    var atBottom = menuEl.scrollTop >= maxScroll - 2;
+    setScrollButtonVisible(scrollUpBtn, !atTop);
+    setScrollButtonVisible(scrollDownBtn, !atBottom);
+  }
+
+  function scrollMenuBy(direction) {
+    if (!menuEl) {
+      return;
+    }
+    var step = Math.max(120, Math.round(menuEl.clientHeight * 0.6)) * direction;
+    if (typeof menuEl.scrollBy === 'function') {
+      menuEl.scrollBy({ top: step, behavior: 'smooth' });
+    } else {
+      menuEl.scrollTop += step;
+    }
+  }
+
+  if (menuEl && scrollUpBtn && scrollDownBtn) {
+    scrollUpBtn.addEventListener('click', function() {
+      scrollMenuBy(-1);
+    });
+    scrollDownBtn.addEventListener('click', function() {
+      scrollMenuBy(1);
+    });
+    menuEl.addEventListener('scroll', updateScrollButtons, { passive: true });
+    window.addEventListener('resize', updateScrollButtons);
+
+    if (typeof ResizeObserver === 'function') {
+      var menuResizeObserver = new ResizeObserver(updateScrollButtons);
+      menuResizeObserver.observe(menuEl);
     }
   }
 
