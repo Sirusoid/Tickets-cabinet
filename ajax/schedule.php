@@ -126,6 +126,33 @@ function schedule_capacity_for_save(PDO $pdo, int $hallId, array $payload, ?int 
     return $capacity;
 }
 
+function schedule_audit_event_title(PDO $pdo, ?int $eventId = null, ?int $scheduleId = null): ?string
+{
+    try {
+        if ($eventId !== null && $eventId > 0) {
+            $stmt = $pdo->prepare('SELECT title FROM events WHERE id = :id LIMIT 1');
+            $stmt->execute([':id' => $eventId]);
+            $title = trim((string)$stmt->fetchColumn());
+            return $title !== '' ? $title : null;
+        }
+        if ($scheduleId !== null && $scheduleId > 0) {
+            $stmt = $pdo->prepare(
+                'SELECT e.title
+                 FROM schedules s
+                 INNER JOIN events e ON e.id = s.event_id
+                 WHERE s.id = :id
+                 LIMIT 1'
+            );
+            $stmt->execute([':id' => $scheduleId]);
+            $title = trim((string)$stmt->fetchColumn());
+            return $title !== '' ? $title : null;
+        }
+    } catch (Throwable $e) {
+        return null;
+    }
+    return null;
+}
+
 global $pdo;
 
 /*
@@ -214,7 +241,7 @@ if ($action === 'create') {
 
         $newId = (int)$pdo->lastInsertId();
         if (function_exists('audit_log_event')) {
-            audit_log_event($pdo, 'schedule.create', 'schedule', $newId, null, [], ['event_id' => $event_id, 'hall_id' => $hall_id, 'start_time' => $start_time]);
+            audit_log_event($pdo, 'schedule.create', 'schedule', $newId, schedule_audit_event_title($pdo, $event_id), [], ['event_id' => $event_id, 'hall_id' => $hall_id, 'start_time' => $start_time]);
         }
         json_resp(true, 'Сеанс создан', ['id' => $newId]);
     } catch (Throwable $e) {
@@ -329,7 +356,7 @@ if ($action === 'update') {
         $pdo->commit();
 
         if (function_exists('audit_log_event')) {
-            audit_log_event($pdo, 'schedule.update', 'schedule', $id, null, [], ['event_id' => $event_id, 'hall_id' => $hall_id, 'start_time' => $start_time]);
+            audit_log_event($pdo, 'schedule.update', 'schedule', $id, schedule_audit_event_title($pdo, $event_id), [], ['event_id' => $event_id, 'hall_id' => $hall_id, 'start_time' => $start_time]);
         }
         json_resp(true, 'Сеанс сохранён', ['id' => $id]);
     } catch (Throwable $e) {
@@ -411,10 +438,11 @@ if ($action === 'delete') {
         if (!isset($pdo) || !$pdo) {
             if (function_exists('db_connect')) $pdo = db_connect();
         }
+        $eventTitle = schedule_audit_event_title($pdo, null, $id);
         $stmt = $pdo->prepare('DELETE FROM schedules WHERE id = ?');
         $stmt->execute([$id]);
         if (function_exists('audit_log_event')) {
-            audit_log_event($pdo, 'schedule.delete', 'schedule', $id, null);
+            audit_log_event($pdo, 'schedule.delete', 'schedule', $id, $eventTitle);
         }
         json_resp(true, 'Сеанс удалён');
     } catch (Throwable $e) {
@@ -444,13 +472,28 @@ if ($action === 'delete_many') {
         if (!isset($pdo) || !$pdo) throw new RuntimeException('Database connection not available');
 
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $titlesById = [];
+        $titleStmt = $pdo->prepare(
+            'SELECT s.id, e.title
+             FROM schedules s
+             LEFT JOIN events e ON e.id = s.event_id
+             WHERE s.id IN (' . $placeholders . ')'
+        );
+        $titleStmt->execute($ids);
+        while ($titleRow = $titleStmt->fetch(PDO::FETCH_ASSOC)) {
+            $title = trim((string)($titleRow['title'] ?? ''));
+            if ($title !== '') {
+                $titlesById[(int)$titleRow['id']] = $title;
+            }
+        }
+
         $pdo->beginTransaction();
         $stmt = $pdo->prepare('DELETE FROM schedules WHERE id IN (' . $placeholders . ')');
         $stmt->execute($ids);
         $deleted = (int)$stmt->rowCount();
         if (function_exists('audit_log_event')) {
             foreach ($ids as $id) {
-                audit_log_event($pdo, 'schedule.delete', 'schedule', $id, null);
+                audit_log_event($pdo, 'schedule.delete', 'schedule', $id, $titlesById[$id] ?? null);
             }
         }
         $pdo->commit();
@@ -543,6 +586,10 @@ if ($action === 'duplicate') {
         ]);
         $newId = (int)$pdo->lastInsertId();
         $pdo->commit();
+
+        if (function_exists('audit_log_event')) {
+            audit_log_event($pdo, 'schedule.create', 'schedule', $newId, schedule_audit_event_title($pdo, (int)$new_event_id), [], ['event_id' => (int)$new_event_id, 'hall_id' => (int)$new_hall_id, 'start_time' => $new_start, 'duplicated_from' => $id]);
+        }
 
         json_resp(true, 'Сеанс дублирован', ['id' => $newId]);
     } catch (Throwable $e) {

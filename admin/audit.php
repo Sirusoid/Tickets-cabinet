@@ -168,7 +168,7 @@ try {
         ORDER BY created_at DESC, id DESC
         LIMIT {$perPage} OFFSET {$offset}");
     $stmt->execute($params);
-    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $rows = audit_enrich_schedule_names($pdo, $stmt->fetchAll(PDO::FETCH_ASSOC));
 
     $actionsStmt = $pdo->query("SELECT action FROM audit_logs
         UNION
@@ -192,7 +192,7 @@ foreach ($rows as $row) {
         'actor_name' => $row['actor_name'] ?? 'Система',
         'action' => $row['action'],
         'action_label' => audit_action_label($row['action']),
-        'entity' => trim((string)($row['entity_type'] ?? '') . ($row['entity_name'] ? ': ' . $row['entity_name'] : '') . ($row['entity_id'] ? ' #' . $row['entity_id'] : '')) ?: '—',
+        'entity' => audit_format_entity($row),
         'ip_address' => $row['ip_address'] ?? '—',
         'details' => $details,
     ];
@@ -323,7 +323,7 @@ require __DIR__ . '/../includes/panel.php';
                                 <td><?= $row['source'] === 'cash' ? 'Касса' : 'Система' ?></td>
                                 <td><?= h($row['actor_name'] ?? 'Система') ?></td>
                                 <td><span class="audit-action"><?= h(audit_action_label($row['action'])) ?></span><small class="audit-action-code"><?= h($row['action']) ?></small></td>
-                                <td><?= h(trim((string)($row['entity_type'] ?? '') . ($row['entity_name'] ? ': ' . $row['entity_name'] : '') . ($row['entity_id'] ? ' #' . $row['entity_id'] : '')) ?: '—') ?></td>
+                                <td><?= h(audit_format_entity($row)) ?></td>
                                 <td><?= h($row['ip_address'] ?? '—') ?></td>
                                 <td>
                                     <?php if ($details): ?>

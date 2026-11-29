@@ -81,4 +81,157 @@ if (!function_exists('audit_log_event')) {
             return $labels[$key] ?? ($key !== '' ? $key : 'Системное действие');
         }
     }
+
+    if (!function_exists('audit_enrich_schedule_names')) {
+        /**
+         * Дополняет записи журнала по schedule названием мероприятия,
+         * если entity_name не был сохранён при записи события.
+         */
+        function audit_enrich_schedule_names(PDO $pdo, array $rows): array
+        {
+            if (empty($rows)) {
+                return $rows;
+            }
+
+            $scheduleIds = [];
+            $eventIds = [];
+            $rowEventIds = [];
+
+            foreach ($rows as $idx => $row) {
+                if ((string)($row['entity_type'] ?? '') !== 'schedule') {
+                    continue;
+                }
+                if (trim((string)($row['entity_name'] ?? '')) !== '') {
+                    continue;
+                }
+                $sid = !empty($row['entity_id']) ? (int)$row['entity_id'] : 0;
+                if ($sid > 0) {
+                    $scheduleIds[$sid] = true;
+                }
+                if (!empty($row['after_data'])) {
+                    $after = json_decode((string)$row['after_data'], true);
+                    if (is_array($after) && !empty($after['event_id']) && is_numeric($after['event_id'])) {
+                        $eid = (int)$after['event_id'];
+                        if ($eid > 0) {
+                            $eventIds[$eid] = true;
+                            $rowEventIds[$idx] = $eid;
+                        }
+                    }
+                }
+            }
+
+            if (empty($scheduleIds) && empty($eventIds)) {
+                return $rows;
+            }
+
+            $titlesBySchedule = [];
+            if (!empty($scheduleIds)) {
+                $ids = array_keys($scheduleIds);
+                $ph = implode(',', array_fill(0, count($ids), '?'));
+                try {
+                    $stmt = $pdo->prepare(
+                        "SELECT s.id, e.title
+                         FROM schedules s
+                         INNER JOIN events e ON e.id = s.event_id
+                         WHERE s.id IN ($ph)"
+                    );
+                    $stmt->execute($ids);
+                    while ($r = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                        $title = trim((string)($r['title'] ?? ''));
+                        if ($title !== '') {
+                            $titlesBySchedule[(int)$r['id']] = $title;
+                        }
+                    }
+                } catch (Throwable $e) {
+                    // Fallback below handles deleted schedules.
+                }
+
+                // Для уже удалённых сеансов пробуем взять название из прошлых записей журнала.
+                $missingScheduleIds = array_values(array_diff($ids, array_keys($titlesBySchedule)));
+                if (!empty($missingScheduleIds)) {
+                    $mph = implode(',', array_fill(0, count($missingScheduleIds), '?'));
+                    try {
+                        $histStmt = $pdo->prepare(
+                            "SELECT entity_id, entity_name
+                             FROM audit_logs
+                             WHERE entity_type = 'schedule'
+                               AND entity_id IN ($mph)
+                               AND entity_name IS NOT NULL
+                               AND entity_name <> ''
+                             ORDER BY id DESC"
+                        );
+                        $histStmt->execute($missingScheduleIds);
+                        while ($r = $histStmt->fetch(PDO::FETCH_ASSOC)) {
+                            $sid = (int)$r['entity_id'];
+                            if (!isset($titlesBySchedule[$sid])) {
+                                $titlesBySchedule[$sid] = trim((string)$r['entity_name']);
+                            }
+                        }
+                    } catch (Throwable $e) {
+                        // Ignore optional lookup errors.
+                    }
+                }
+            }
+
+            $titlesByEvent = [];
+            if (!empty($eventIds)) {
+                $eids = array_keys($eventIds);
+                $eph = implode(',', array_fill(0, count($eids), '?'));
+                try {
+                    $eStmt = $pdo->prepare("SELECT id, title FROM events WHERE id IN ($eph)");
+                    $eStmt->execute($eids);
+                    while ($r = $eStmt->fetch(PDO::FETCH_ASSOC)) {
+                        $title = trim((string)($r['title'] ?? ''));
+                        if ($title !== '') {
+                            $titlesByEvent[(int)$r['id']] = $title;
+                        }
+                    }
+                } catch (Throwable $e) {
+                    // Ignore optional lookup errors.
+                }
+            }
+
+            foreach ($rows as $idx => $row) {
+                if ((string)($row['entity_type'] ?? '') !== 'schedule') {
+                    continue;
+                }
+                if (trim((string)($row['entity_name'] ?? '')) !== '') {
+                    continue;
+                }
+                $sid = !empty($row['entity_id']) ? (int)$row['entity_id'] : 0;
+                if ($sid > 0 && isset($titlesBySchedule[$sid])) {
+                    $rows[$idx]['entity_name'] = $titlesBySchedule[$sid];
+                } elseif (isset($rowEventIds[$idx]) && isset($titlesByEvent[$rowEventIds[$idx]])) {
+                    $rows[$idx]['entity_name'] = $titlesByEvent[$rowEventIds[$idx]];
+                }
+            }
+
+            return $rows;
+        }
+    }
+
+    if (!function_exists('audit_format_entity')) {
+        /**
+         * Форматирует отображение столбца «Объект» в журнале действий.
+         */
+        function audit_format_entity(array $row): string
+        {
+            $type = trim((string)($row['entity_type'] ?? ''));
+            $name = trim((string)($row['entity_name'] ?? ''));
+            $id = !empty($row['entity_id']) ? (int)$row['entity_id'] : 0;
+
+            if ($type === 'schedule') {
+                $parts = ['schedule'];
+                if ($id > 0) {
+                    $parts[] = '#' . $id;
+                }
+                if ($name !== '') {
+                    $parts[] = '"' . $name . '"';
+                }
+                return implode(' ', $parts);
+            }
+
+            return trim($type . ($name !== '' ? ': ' . $name : '') . ($id > 0 ? ' #' . $id : '')) ?: '—';
+        }
+    }
 }
