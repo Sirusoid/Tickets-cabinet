@@ -20,9 +20,30 @@ $session = db_fetch_one(
     [$scheduleId]
 );
 
+$orphanRefunds = [];
+if (isset($pdo) && $pdo instanceof PDO) {
+    $orphanRefunds = reporting_fetch_orphan_refunds($pdo, ['schedule_id' => $scheduleId]);
+}
+$isDeletedSession = false;
 if (!$session) {
-    http_response_code(404);
-    exit('Сеанс не найден.');
+    if (empty($orphanRefunds)) {
+        http_response_code(404);
+        exit('Сеанс не найден.');
+    }
+    $firstOrphan = $orphanRefunds[0];
+    $isDeletedSession = true;
+    $session = [
+        'id' => $scheduleId,
+        'start_time' => (string)($firstOrphan['session_start'] ?? ''),
+        'end_time' => null,
+        'status' => 'cancelled',
+        'hall_id' => 0,
+        'seat_map' => null,
+        'capacity' => 0,
+        'event_title' => (string)($firstOrphan['event_title'] ?? 'Удалённый сеанс'),
+        'hall_name' => 'Удалённый сеанс #' . $scheduleId,
+        'hall_seatmap' => null,
+    ];
 }
 
 $tickets = db_fetch_all(
@@ -121,6 +142,11 @@ foreach ($tickets as $ticket) {
     $byPayment[$paymentKey]['amount'] += $financials['paid'];
 }
 
+foreach ($orphanRefunds as $orphanRefund) {
+    $refundedTickets[] = reporting_orphan_refund_as_ticket_row($orphanRefund);
+    $refundAmount += (float)($orphanRefund['refund_amount'] ?? 0);
+}
+
 $soldCount = count($soldTickets);
 $refundedCount = count($refundedTickets);
 $netAmount = max(0.0, $soldAmount - $refundAmount);
@@ -193,13 +219,15 @@ require __DIR__ . '/../includes/panel.php';
             <div class="reports-eyebrow">Детализация сеанса</div>
             <h1><?= h($session['event_title'] ?? 'Без названия') ?></h1>
             <div class="performance-hero__meta">
-                <span><?= h(reporting_format_date($session['start_time'], true)) ?></span>
+                <span><?= h(!empty($session['start_time']) ? reporting_format_date($session['start_time'], true) : 'Дата сеанса не указана') ?></span>
                 <span><?= h($session['hall_name'] ?? 'Зал не указан') ?></span>
                 <span class="performance-status"><?= h($statusLabel) ?></span>
             </div>
         </div>
         <div class="performance-hero__actions">
-            <a class="btn btn-secondary" href="/cash/sell.php?session_id=<?= (int)$scheduleId ?>">Открыть кассу</a>
+            <?php if (!$isDeletedSession): ?>
+                <a class="btn btn-secondary" href="/cash/sell.php?session_id=<?= (int)$scheduleId ?>">Открыть кассу</a>
+            <?php endif; ?>
             <a class="btn btn-ghost" href="/reports/session_export_excel.php?session_id=<?= (int)$scheduleId ?>">Скачать Excel</a>
         </div>
     </div>

@@ -29,6 +29,16 @@ END, '')";
 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom)) $dateFrom = date('Y-m-01');
 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo)) $dateTo = date('Y-m-d');
 
+$matchSubstring = static function (string $haystack, string $needle): bool {
+    if ($needle === '') {
+        return true;
+    }
+    if (function_exists('mb_stripos')) {
+        return mb_stripos($haystack, $needle, 0, 'UTF-8') !== false;
+    }
+    return stripos($haystack, $needle) !== false;
+};
+
 $suggestType = trim((string)($_GET['suggest'] ?? ''));
 if ($suggestType !== '') {
     header('Content-Type: application/json; charset=utf-8');
@@ -85,7 +95,39 @@ if ($suggestType !== '') {
 
         $suggestStmt = $pdo->prepare($suggestSql);
         $suggestStmt->execute($suggestParams);
-        echo json_encode(['success' => true, 'data' => $suggestStmt->fetchAll(PDO::FETCH_COLUMN)], JSON_UNESCAPED_UNICODE);
+        $suggestions = $suggestStmt->fetchAll(PDO::FETCH_COLUMN);
+
+        $orphanSuggestRows = reporting_fetch_orphan_refunds($pdo, [
+            'date_from' => $dateFrom,
+            'date_to' => $dateTo,
+        ]);
+        $suggestFieldMap = [
+            'customer' => 'customer_name',
+            'ticket' => 'ticket_uid',
+            'transaction' => 'refund_transaction_id',
+            'order' => 'order_number',
+        ];
+        $fieldName = $suggestFieldMap[$suggestType] ?? '';
+        if ($fieldName !== '' && !empty($orphanSuggestRows)) {
+            $mergedValues = [];
+            foreach ($suggestions as $val) {
+                $valStr = trim((string)$val);
+                if ($valStr !== '') {
+                    $mergedValues[$valStr] = $valStr;
+                }
+            }
+            foreach ($orphanSuggestRows as $orphanRow) {
+                $candidate = trim((string)($orphanRow[$fieldName] ?? ''));
+                if ($candidate !== '' && $matchSubstring($candidate, $query)) {
+                    $mergedValues[$candidate] = $candidate;
+                }
+            }
+            $suggestions = array_values($mergedValues);
+            sort($suggestions, SORT_STRING);
+            $suggestions = array_slice($suggestions, 0, 20);
+        }
+
+        echo json_encode(['success' => true, 'data' => $suggestions], JSON_UNESCAPED_UNICODE);
     } catch (Throwable $e) {
         error_log('[REFUNDS] Ошибка подсказок: ' . $e->getMessage());
         http_response_code(500);
@@ -139,6 +181,46 @@ $rows = [];
 $total = 0;
 $errorText = '';
 try {
+    $allOrphanRows = reporting_fetch_orphan_refunds($pdo, [
+        'date_from' => $dateFrom,
+        'date_to' => $dateTo,
+    ]);
+    $filteredOrphanRows = [];
+    foreach ($allOrphanRows as $orphanRow) {
+        if ($origin !== '' && (string)($orphanRow['origin'] ?? '') !== $origin) {
+            continue;
+        }
+        if ($status !== '' && (string)($orphanRow['refund_status'] ?? '') !== $status) {
+            continue;
+        }
+        if ($method !== '' && (string)($orphanRow['refund_method'] ?? '') !== $method) {
+            continue;
+        }
+        if ($customerSearch !== '') {
+            $customerHaystack = trim(
+                (string)($orphanRow['customer_name'] ?? '') . ' '
+                . (string)($orphanRow['customer_email'] ?? '') . ' '
+                . (string)($orphanRow['customer_phone'] ?? '')
+            );
+            if (!$matchSubstring($customerHaystack, $customerSearch)) {
+                continue;
+            }
+        }
+        if ($ticketSearch !== '' && !$matchSubstring((string)($orphanRow['ticket_uid'] ?? ''), $ticketSearch)) {
+            continue;
+        }
+        if ($transactionSearch !== '' && !$matchSubstring((string)($orphanRow['refund_transaction_id'] ?? ''), $transactionSearch)) {
+            continue;
+        }
+        if ($orderSearch !== '' && !$matchSubstring((string)($orphanRow['order_number'] ?? ''), $orderSearch)) {
+            continue;
+        }
+        if (trim((string)($orphanRow['customer_name'] ?? '')) === '') {
+            $orphanRow['customer_name'] = '—';
+        }
+        $filteredOrphanRows[] = $orphanRow;
+    }
+
     $baseSql = "FROM refunds r
         LEFT JOIN tickets t ON t.id = r.ticket_id
         LEFT JOIN customers c ON c.id = t.customer_id
@@ -151,9 +233,14 @@ try {
 
     $countStmt = $pdo->prepare("SELECT COUNT(*) {$baseSql}");
     $countStmt->execute($params);
-    $total = (int)$countStmt->fetchColumn();
+    $dbTotal = (int)$countStmt->fetchColumn();
+    $orphanTotal = count($filteredOrphanRows);
+    $total = $dbTotal + $orphanTotal;
 
     $offset = ($page - 1) * $perPage;
+    $sqlLimit = $orphanTotal > 0 ? ($offset + $perPage) : $perPage;
+    $sqlOffset = $orphanTotal > 0 ? 0 : $offset;
+
     $stmt = $pdo->prepare("SELECT
             r.created_at,
             {$originSql} AS origin,
@@ -173,9 +260,19 @@ try {
             COALESCE(NULLIF(u.full_name, ''), u.username, '') AS processed_by_name
         {$baseSql}
         ORDER BY r.created_at DESC, r.id DESC
-        LIMIT {$perPage} OFFSET {$offset}");
+        LIMIT {$sqlLimit} OFFSET {$sqlOffset}");
     $stmt->execute($params);
-    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $dbRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    if ($orphanTotal > 0) {
+        $mergedRows = array_merge($dbRows, $filteredOrphanRows);
+        usort($mergedRows, static function ($a, $b) {
+            return strcmp((string)($b['created_at'] ?? ''), (string)($a['created_at'] ?? ''));
+        });
+        $rows = array_slice($mergedRows, $offset, $perPage);
+    } else {
+        $rows = $dbRows;
+    }
 } catch (Throwable $e) {
     $errorText = 'Не удалось загрузить список возвратов.';
     error_log('[REFUNDS] Ошибка загрузки списка: ' . $e->getMessage());

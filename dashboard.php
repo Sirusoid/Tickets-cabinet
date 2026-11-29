@@ -68,6 +68,13 @@ try {
         'tickets' => (int)($todayRefundRow['tickets'] ?? 0),
         'amount' => (float)($todayRefundRow['amount'] ?? 0),
     ];
+    if (!function_exists('reporting_fetch_orphan_refunds')) {
+        require_once __DIR__ . '/includes/reporting.php';
+    }
+    foreach (reporting_fetch_orphan_refunds($pdo, ['today_only' => true]) as $orphanRefund) {
+        $todayRefunds['tickets']++;
+        $todayRefunds['amount'] += (float)($orphanRefund['refund_amount'] ?? 0);
+    }
 
     $todaySessions = db_fetch_all("SELECT
             s.id,

@@ -31,9 +31,20 @@ try {
         LEFT JOIN halls h ON h.id = s.hall_id
         WHERE s.id = :id
         LIMIT 1", [':id' => $sessionId]);
+    $allOrphanForSession = reporting_fetch_orphan_refunds($pdo, ['schedule_id' => $sessionId]);
     if (!$session) {
-        http_response_code(404);
-        exit('Сеанс не найден.');
+        if (empty($allOrphanForSession)) {
+            http_response_code(404);
+            exit('Сеанс не найден.');
+        }
+        $firstOrphan = $allOrphanForSession[0];
+        $session = [
+            'id' => $sessionId,
+            'start_time' => (string)($firstOrphan['session_start'] ?? ''),
+            'hall_id' => 0,
+            'event_title' => (string)($firstOrphan['event_title'] ?? 'Удалённый сеанс'),
+            'hall_name' => 'Удалённый сеанс #' . $sessionId,
+        ];
     }
 
     $sourceSql = reporting_source_sql($sourceFilter);
@@ -68,6 +79,14 @@ try {
             $sourceSql
             $refundFilterSql
         ORDER BY t.purchased_at ASC, t.id ASC", [':session_id' => $sessionId]);
+
+    foreach (reporting_fetch_orphan_refunds($pdo, [
+        'schedule_id' => $sessionId,
+        'sources' => $sourceFilter,
+        'refund_filter' => $refundFilter,
+    ]) as $orphanRefund) {
+        $rows[] = reporting_orphan_refund_as_ticket_row($orphanRefund);
+    }
 } catch (Throwable $e) {
     error_log('[REPORT] Ошибка экспорта сеанса: ' . $e->getMessage());
     http_response_code(500);

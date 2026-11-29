@@ -85,6 +85,17 @@ try {
             $sourceSql
             $refundFilterSql
         ORDER BY t.purchased_at DESC, t.id DESC", $params);
+
+    foreach (reporting_fetch_orphan_refunds($pdo, [
+        'date_from' => $dateFrom,
+        'date_to' => $dateTo,
+        'segment' => $segment,
+        'event_id' => $eventId,
+        'sources' => $sourceFilter,
+        'refund_filter' => $refundFilter,
+    ]) as $orphanRefund) {
+        $rows[] = reporting_orphan_refund_as_ticket_row($orphanRefund);
+    }
 } catch (Throwable $e) {
     error_log('[REPORT] Ошибка подготовки XLSX: ' . $e->getMessage());
     http_response_code(500);

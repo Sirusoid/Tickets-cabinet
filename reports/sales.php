@@ -252,6 +252,39 @@ try {
 		$refundByPerformance[$key]['tickets'] += (int)($refundItem['tickets'] ?? 0);
 		$refundByPerformance[$key]['amount'] += (float)($refundItem['amount'] ?? 0);
 	}
+
+	foreach (reporting_fetch_orphan_refunds($pdo, [
+		'date_from' => $dateFrom,
+		'date_to' => $dateTo,
+		'segment' => $segmentFilter,
+		'event_id' => $eventFilter,
+		'sources' => $sourceFilter,
+		'refund_filter' => $refundFilter,
+	]) as $orphanRefund) {
+		$refundAmount = (float)($orphanRefund['refund_amount'] ?? 0);
+		$refundTotals['tickets']++;
+		$refundTotals['amount'] += $refundAmount;
+
+		$orphanStart = (string)($orphanRefund['session_start'] ?? '');
+		$orphanScheduleId = (int)($orphanRefund['schedule_id'] ?? 0);
+		$orphanEventId = (int)($orphanRefund['event_id'] ?? 0);
+		$orphanDateKey = $orphanStart !== ''
+			? date('Y-m-d H:i', strtotime($orphanStart))
+			: ('deleted_' . $orphanScheduleId);
+		$key = $orphanEventId . '|' . $orphanDateKey;
+		if (!isset($refundByPerformance[$key])) {
+			$refundByPerformance[$key] = [
+				'schedule_id' => $orphanScheduleId,
+				'event_id' => $orphanEventId,
+				'event_title' => (string)($orphanRefund['event_title'] ?? 'Удалённый сеанс'),
+				'schedule_start' => $orphanStart,
+				'tickets' => 0,
+				'amount' => 0.0,
+			];
+		}
+		$refundByPerformance[$key]['tickets']++;
+		$refundByPerformance[$key]['amount'] += $refundAmount;
+	}
 } catch (Throwable $e) {
 		$errorText = $errorText !== '' ? $errorText : 'Ошибка загрузки возвратов: ' . $e->getMessage();
 }
