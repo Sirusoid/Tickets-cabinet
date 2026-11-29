@@ -27,6 +27,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 header('Content-Type: application/json; charset=utf-8');
 
 require_once __DIR__ . '/../includes/payment/bcc.php';
+require_once __DIR__ . '/../includes/payment/customer_email.php';
 require_once __DIR__ . '/../includes/settings_manager.php';
 require_once __DIR__ . '/../includes/promo_codes.php';
 require_once __DIR__ . '/../includes/general_admission.php';
@@ -250,7 +251,7 @@ switch ($action) {
         $seats_raw = isset($input['seats']) ? $input['seats'] : [];
         $customer_name = isset($input['customer_name']) ? trim((string)$input['customer_name']) : '';
         $customer_phone = isset($input['customer_phone']) ? trim((string)$input['customer_phone']) : '';
-        $customer_email = isset($input['customer_email']) ? trim((string)$input['customer_email']) : '';
+        $customer_email = isset($input['customer_email']) && is_string($input['customer_email']) ? trim($input['customer_email']) : '';
         $client_hold_token = trim((string)($input['client_hold_token'] ?? ''));
 
         if (!$session_id) {
@@ -261,6 +262,9 @@ switch ($action) {
         }
         if ($customer_phone === '') {
             json_response(['success' => false, 'message' => 'Укажите номер телефона']);
+        }
+        if (!payment_customer_email_valid($customer_email)) {
+            json_response(['success' => false, 'message' => 'Укажите корректный email, например name@example.com']);
         }
 
         $normalizedPhone = normalize_customer_phone($customer_phone);

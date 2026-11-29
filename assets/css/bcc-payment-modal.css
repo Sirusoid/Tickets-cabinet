@@ -866,6 +866,24 @@
     box-shadow: 0 0 0 3px rgba(74, 122, 255, .14);
 }
 
+.bcc-email-hint,
+.bcc-email-error {
+    margin-top: 6px;
+    font-size: 13px;
+}
+
+.bcc-email-hint {
+    color: #64748b;
+}
+
+.bcc-email-error {
+    color: #b91c1c;
+}
+
+.bcc-form-input[aria-invalid="true"] {
+    border-color: #b91c1c;
+}
+
 .bcc-debug-output {
     background: #1e1e1e;
     color: #d4d4d4;

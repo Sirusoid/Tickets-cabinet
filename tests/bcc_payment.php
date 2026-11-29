@@ -111,7 +111,9 @@ $enabled = bcc_is_enabled($pdo);
                         </div>
                         <div class="mb-3">
                             <label class="form-label">Email</label>
-                            <input type="email" class="form-control" id="bccCustomerEmail" placeholder="email@example.com">
+                            <input type="email" class="form-control" id="bccCustomerEmail" placeholder="email@example.com" autocomplete="email" aria-describedby="bccEmailHint bccEmailError" required>
+                            <div id="bccEmailHint" class="bcc-email-hint">Билеты будут отправлены на этот адрес. Проверьте его перед оплатой.</div>
+                            <div id="bccEmailError" class="bcc-email-error" role="status" hidden>Укажите корректный email, например name@example.com</div>
                         </div>
 
                         <div class="bcc-cart">

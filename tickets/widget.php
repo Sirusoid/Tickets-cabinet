@@ -259,7 +259,9 @@ require_once __DIR__ . '/../includes/header.php';
                                 </div>
                                 <div class="bcc-form-group">
                                     <label class="bcc-form-label" for="bccCustomerEmail">Email <span style="color:#ef4444;">*</span></label>
-                                    <input type="email" class="bcc-form-input" id="bccCustomerEmail" placeholder="email@example.com" required>
+                                    <input type="email" class="bcc-form-input" id="bccCustomerEmail" placeholder="email@example.com" autocomplete="email" aria-describedby="bccEmailHint bccEmailError" required>
+                                    <div id="bccEmailHint" class="bcc-email-hint">Билеты будут отправлены на этот адрес. Проверьте его перед оплатой.</div>
+                                    <div id="bccEmailError" class="bcc-email-error" role="status" hidden>Укажите корректный email, например name@example.com</div>
                                 </div>
                                 <div class="bcc-form-group bcc-form-group--consent">
                                     <label class="bcc-form-label">
