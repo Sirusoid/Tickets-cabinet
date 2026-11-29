@@ -76,6 +76,10 @@ if (!function_exists('audit_log_event')) {
                 'payment.refund_rejected' => 'Отклонённый возврат BCC',
                 'admin.bcc_bulk_refund' => 'Массовый возврат через BCC',
                 'admin.bcc_problem_dismissed' => 'Удаление заказа из проблемных BCC',
+                'admin.maintenance_action' => 'Обслуживание системы',
+                'admin.backup_created' => 'Создание резервной копии',
+                'admin.backup_downloaded' => 'Скачивание резервной копии',
+                'admin.backup_deleted' => 'Удаление резервной копии',
                 'report.export_xlsx' => 'Экспорт отчёта продаж',
                 'report.ticket_export_xlsx' => 'Экспорт списка билетов',
             ];

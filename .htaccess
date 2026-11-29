@@ -36,7 +36,7 @@ DirectoryIndex index.php
 
 # Do not expose internal application directories through Apache.
 RewriteEngine On
-RewriteRule ^(?:includes|vendor|sql|logs|tools|tests|cgi-bin)(?:/|$) - [F,L,NC]
+RewriteRule ^(?:includes|vendor|sql|logs|tools|tests|cgi-bin|backups)(?:/|$) - [F,L,NC]
 RewriteRule ^(?:\.git|\.vscode)(?:/|$) - [F,L,NC]
 RewriteRule ^widget/diag\.php$ - [F,L,NC]
 

@@ -1,5 +1,7 @@
 .env
 *.log
+backups/*
+!backups/.htaccess
 uploads/reports/*
 uploads/tickets/*
 !uploads/reports/.gitkeep
