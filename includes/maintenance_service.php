@@ -172,6 +172,27 @@ if (!function_exists('maintenance_collect_overview')) {
         $opcacheStatus = $opcacheAvailable ? @opcache_get_status(false) : false;
         $opcacheEnabled = is_array($opcacheStatus) && !empty($opcacheStatus['opcache_enabled']);
 
+        // Диагностика: почему OPcache не активен (расширение / opcache.enable / restrict_api / рестарт PHP).
+        $opcacheLoaded = extension_loaded('Zend OPcache') || extension_loaded('opcache');
+        $opcacheIniEnable = $opcacheLoaded ? (string)ini_get('opcache.enable') : '';
+        $opcacheRestrictApi = $opcacheLoaded ? trim((string)ini_get('opcache.restrict_api')) : '';
+        $opcacheReason = '';
+        if (!$opcacheEnabled) {
+            if (!$opcacheLoaded) {
+                $opcacheReason = 'расширение не загружено в этот PHP (' . PHP_SAPI . ')';
+            } elseif (!in_array(strtolower($opcacheIniEnable), ['1', 'on', 'true', 'yes'], true)) {
+                $opcacheReason = 'расширение загружено, но opcache.enable = ' . ($opcacheIniEnable === '' ? '0' : $opcacheIniEnable);
+            } elseif ($opcacheRestrictApi !== '') {
+                $opcacheReason = 'статус недоступен: opcache.restrict_api = ' . $opcacheRestrictApi;
+            } elseif (!$opcacheAvailable) {
+                $opcacheReason = 'функция opcache_get_status отключена (disable_functions)';
+            } elseif (is_array($opcacheStatus) && empty($opcacheStatus['opcache_enabled'])) {
+                $opcacheReason = 'OPcache отключился (нехватка памяти/ошибка SHM) — перезапустите PHP';
+            } else {
+                $opcacheReason = 'opcache.enable = 1, но процессы PHP не перезапущены — перезапустите PHP';
+            }
+        }
+
         $dbInfo = [
             'version' => (string)maintenance_safe_scalar_query($pdo, 'SELECT VERSION()', '—'),
             'now' => (string)maintenance_safe_scalar_query($pdo, 'SELECT NOW()', '—'),
@@ -284,6 +305,7 @@ if (!function_exists('maintenance_collect_overview')) {
             'post_max_size' => (string)ini_get('post_max_size'),
             'opcache_enabled' => $opcacheEnabled,
             'opcache_can_reset' => function_exists('opcache_reset'),
+            'opcache_reason' => $opcacheReason,
             'opcache_memory_used' => is_array($opcacheStatus) ? (int)($opcacheStatus['memory_usage']['used_memory'] ?? 0) : 0,
             'disk_free' => $diskFree !== false ? (float)$diskFree : null,
             'disk_total' => $diskTotal !== false ? (float)$diskTotal : null,

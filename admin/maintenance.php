@@ -359,6 +359,9 @@ require __DIR__ . '/../includes/panel.php';
                 <div class="maint-kpi__meta" style="margin-top:8px;">
                     Память / время: <?= h($overview['memory_limit']) ?> / <?= h($overview['max_execution_time']) ?>с<br>
                     OPcache: <strong><?= $overview['opcache_enabled'] ? 'включён (' . maintenance_format_bytes($overview['opcache_memory_used']) . ')' : 'выключен' ?></strong><br>
+                    <?php if (!$overview['opcache_enabled'] && !empty($overview['opcache_reason'])): ?>
+                        <span style="color:var(--color-text-muted, #888);font-size:12px;">Причина: <?= h($overview['opcache_reason']) ?></span><br>
+                    <?php endif; ?>
                     Время PHP: <?= h($overview['php_now']) ?>
                 </div>
             </div>
